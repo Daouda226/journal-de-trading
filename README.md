@@ -6,7 +6,7 @@ Application pour enregistrer ses trades avec la photo du graphique, puis compare
 | --- | --- |
 | Site et serveur (`public/`, `serveur/`) | Cloudflare Workers |
 | Trades et règles | Cloudflare D1 |
-| Photos | Cloudflare Workers KV |
+| Photos | Petite copie dans Cloudflare Workers KV, grande photo (1 Mo maximum) dans Backblaze B2 |
 | Comparaison | Gemini (offre gratuite) ou Claude (payant), au choix dans l'application |
 | Fabrication de l'APK (`android/`) | GitHub Actions |
 
@@ -31,7 +31,21 @@ Si le déploiement ne crée pas la base ou l'espace KV, créez-les dans le table
 - Supprimer un compte efface aussi son journal et ses photos.
 - Le propriétaire du compte Cloudflare peut techniquement lire la base et les photos. Prévenez vos utilisateurs.
 
-## 3. Choisir l'IA
+## 3. Stockage des photos (Backblaze)
+
+Sans Backblaze, l'application marche avec 1 Go au total. Pour passer à 10 Go sans carte :
+
+1. Créez un compte sur https://www.backblaze.com/sign-up/cloud-storage-v2.
+2. Dans **Buckets**, créez un bucket **Private**.
+3. Dans **Application Keys**, ajoutez une clé limitée à ce bucket, avec l'accès **Read and Write**. Backblaze n'affiche `applicationKey` qu'une fois.
+4. Dans l'application, connecté en administrateur : **Réglages > Stockage des photos**. Collez `keyID` et `applicationKey`, puis **Connecter Backblaze**.
+5. Si des photos existent déjà, touchez **Déplacer**.
+
+L'administrateur règle aussi la limite par compte (500 Mo au départ). Ne supprimez jamais de fichiers directement dans Backblaze.
+
+Formats acceptés : ceux que le navigateur sait lire (JPG, PNG, WebP, GIF, BMP, AVIF, SVG). HEIC n'est lu que par Safari. Chaque photo est convertie en WebP, 2 560 pixels et 1 Mo au maximum.
+
+## 4. Choisir l'IA
 
 Tout se règle dans l'application, onglet **Réglages** :
 
@@ -41,7 +55,7 @@ Tout se règle dans l'application, onglet **Réglages** :
 
 Vous pouvez y changer aussi la limite d'appels par jour et vos règles de décision. Avec l'offre gratuite de Gemini, Google peut utiliser vos images pour améliorer ses produits : masquez vos informations personnelles.
 
-## 4. Fabriquer l'APK
+## 5. Fabriquer l'APK
 
 À faire une seule fois, sur votre Mac, dans le dossier du projet :
 
@@ -63,7 +77,7 @@ L'APK affiche le site en plein écran avec le moteur de Chrome, qui doit être i
 
 ## Limites gratuites
 
-Photos : 1 Go et 1 000 enregistrements par jour, **partagés entre tous les utilisateurs**. L'application limite chacun à 100 photos par jour. Si une limite est atteinte, l'enregistrement échoue, rien n'est facturé.
+Partagées entre tous les utilisateurs : 1 Go et 1 000 enregistrements par jour dans Cloudflare, 10 Go dans Backblaze, avec des téléchargements gratuits jusqu'à trois fois le volume stocké par mois. L'application limite chacun à 100 photos par jour. Si une limite est atteinte, l'enregistrement échoue, rien n'est facturé.
 
 ## Sécurité
 

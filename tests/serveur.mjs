@@ -1,14 +1,15 @@
 // node tests/serveur.mjs : sécurité et données du serveur
 import assert from 'node:assert';
-import { environnement, appels, ia, CLE } from './faux.mjs';
+import { environnement, appels, ia, CLE, b2, CLE_B2 } from './faux.mjs';
 import serveur from '../serveur/index.js';
 console.error = () => {};
 const env = environnement(), O = 'https://x.dev'; let ck = '';
 const go = async (m, p, b, h = {}) => {
-  const brut = b instanceof FormData || b instanceof Uint8Array;
+  const brut = b instanceof FormData;
   const r = await serveur.fetch(new Request(O + p, { method: m, body: b === undefined || brut ? b : JSON.stringify(b), headers: { ...(m === 'GET' ? {} : { Origin: O }), ...(ck ? { Cookie: ck } : {}), ...h } }), env);
   return { s: r.status, r, j: r.headers.get('content-type')?.includes('json') ? await r.json() : null };
 };
+const JP = (...x) => new Uint8Array([0xff, 0xd8, ...x]), photo = (g, p = g) => { const f = new FormData(); f.append('grande', new Blob([g])); f.append('petite', new Blob([p])); return go('POST', '/api/photos', f) };
 const id = crypto.randomUUID(), T = { actif: 'Or', sens: 'achat', date: '2026-12-29T14:00', resu: 'gagne', pnl: 65, com: "l'or \"monte\"" };
 // Sans session, rien n'est accessible
 for (const [m, p] of [['GET', '/api/donnees'], ['PUT', '/api/trades/' + id], ['DELETE', '/api/trades/' + id], ['PUT', '/api/regles'], ['POST', '/api/photos'], ['GET', `/api/photos/${id}.jpg`], ['POST', '/api/analyse'], ['GET', '/api/donnees'], ['PUT', '/api/ia'], ['POST', '/api/ia/test'], ['DELETE', '/api/ia/gemini']]) assert.equal((await go(m, p, m === 'GET' ? undefined : {})).s, 401, p);
@@ -37,17 +38,21 @@ assert.equal((await go('PUT', '/api/regles', { sim: 70, n: 5, win: 55, dev: 'FCF
 assert.equal((await go('GET', '/api/donnees')).j.regles.dev, 'FCFA'); assert.equal((await go('GET', '/api/donnees')).j.regles.capital, 1000.5);
 assert.equal((await go('PUT', '/api/trades/' + id, T, { Origin: 'https://pirate.dev' })).s, 403);
 // Isolement : Awa ne voit ni ne touche rien de Daouda
-{ const p = (await go('POST', '/api/photos', new Uint8Array([0xff, 0xd8, 7]))).j.id; await go('PUT', '/api/ia', { fournisseur: 'gemini', limite: 60, modele: 'gemini-3.8-flash', cle: CLE.gemini }); ck = ckAwa;
+{ const p = (await photo(JP(7))).j.id; await go('PUT', '/api/ia', { fournisseur: 'gemini', limite: 60, modele: 'gemini-3.8-flash', cle: CLE.gemini }); ck = ckAwa;
   const v = (await go('GET', '/api/donnees')).j; assert.deepEqual([v.trades, v.regles, v.ia.fournisseur, v.ia.gemini.cle, v.moi.identifiant, v.moi.admin], [[], null, 'aucune', null, 'awa', false]);
-  assert.equal((await go('GET', '/api/photos/' + p)).s, 404); await go('DELETE', '/api/photos/' + p);
+  assert.equal((await go('GET', '/api/photos/' + p)).s, 404); assert.equal((await go('GET', `/api/photos/${p}/grande`)).s, 404); await go('DELETE', '/api/photos/' + p);
   await go('PATCH', '/api/trades/' + id, { sig: 'pirate' }); await go('DELETE', '/api/trades/' + id); assert.equal((await go('PUT', '/api/trades/' + id, { ...T, actif: 'BTC' })).s, 200);
   const f = new FormData(); f.append('mode', 'decrire'); f.append('image', p); await go('PUT', '/api/ia', { fournisseur: 'gemini', limite: 60, modele: 'gemini-3.8-flash', cle: CLE.gemini }); assert.equal((await go('POST', '/api/analyse', f)).j.erreur, 'photo_absente');
-  for (const [m, u] of [['GET', 'comptes'], ['PUT', 'inscriptions'], ['DELETE', 'comptes/' + c.j.id], ['PUT', 'comptes/' + c.j.id]]) assert.equal((await go(m, '/api/' + u, m === 'GET' ? undefined : { mode: 'ouvertes', preuve: PB })).j.erreur, 'interdit');
+  for (const [m, u] of [['GET', 'comptes'], ['PUT', 'inscriptions'], ['PUT', 'stockage'], ['POST', 'stockage/b2'], ['POST', 'stockage/deplacer'], ['DELETE', 'comptes/' + c.j.id], ['PUT', 'comptes/' + c.j.id]]) assert.equal((await go(m, '/api/' + u, m === 'GET' ? undefined : { mode: 'ouvertes', preuve: PB })).j.erreur, 'interdit');
   ck = admin; const w = (await go('GET', '/api/donnees')).j; assert.equal(w.trades.length, 1); assert.equal(w.trades[0].actif, 'Or'); assert.notEqual(w.trades[0].sig, 'pirate'); assert.equal((await go('GET', '/api/photos/' + p)).s, 200);
   await go('PUT', '/api/trades/' + id, T).then(r => assert.equal(r.j.erreur, 'verrouille')); await go('DELETE', '/api/photos/' + p); await go('DELETE', '/api/ia/gemini') }
 // Photos
-const jpg = new Uint8Array([0xff, 0xd8, 1, 2]), ph = (await go('POST', '/api/photos', jpg)).j.id; assert.match(ph, /\.jpg$/);
-assert.equal((await go('POST', '/api/photos', new Uint8Array([60, 115]))).j.erreur, 'image');
+const etatMoi = async () => (await go('GET', '/api/donnees')).j.moi;
+const jpg = new Uint8Array([0xff, 0xd8, 1, 2]), ph = (await photo(JP(5, 5, 5), jpg)).j.id; assert.match(ph, /\.jpg$/);
+assert.equal((await photo(new Uint8Array([60, 115, 118, 103]))).j.erreur, 'image');
+const grosse = n => { const o = new Uint8Array(n); o[0] = 0xff; o[1] = 0xd8; return o }; assert.equal((await photo(grosse(1048577), jpg)).j.erreur, 'image'); assert.equal((await photo(jpg, grosse(250001))).j.erreur, 'image');
+{ const wp = new Uint8Array(Buffer.from('RIFF0000WEBPxx')), w = (await photo(wp)).j.id; assert.match(w, /\.webp$/); assert.equal((await go('GET', '/api/photos/' + w)).r.headers.get('content-type'), 'image/webp'); assert.equal((await photo(wp, jpg)).j.erreur, 'image'); await go('DELETE', '/api/photos/' + w); }
+{ const x = await go('GET', `/api/photos/${ph}/grande`); assert.equal((await x.r.arrayBuffer()).byteLength, 5); assert.equal((await etatMoi()).octets, 9) }
 const g = await go('GET', '/api/photos/' + ph); assert.equal(g.r.headers.get('content-type'), 'image/jpeg'); assert.match(g.r.headers.get('cache-control'), /private/);
 // Analyse : ordre des images, erreurs, limite du jour
 const an = (mode, imgs) => { const f = new FormData(); f.append('mode', mode); f.append('candidats', '["a\\nb"]'); for (const i of imgs) f.append('image', i); return go('POST', '/api/analyse', f) };
@@ -84,14 +89,26 @@ assert.equal((await entrer('awa', PB)).j.erreur, 'identifiants'); entre(await en
 ck = admin; const ida = (await go('GET', '/api/comptes')).j.comptes.find(x => x.identifiant === 'awa'); assert.equal(ida.trades, 1); assert.equal(ida.empreinte, undefined);
 await go('PUT', '/api/comptes/' + awa, { preuve: PB }); ck = ck2; assert.equal((await go('GET', '/api/donnees')).s, 401); entre(await entrer('awa', PB)); assert.equal((await go('GET', '/api/donnees')).j.moi.provisoire, true);
 await go('PUT', '/api/moi', { actuelle: PB, preuve: PC }).then(entre); assert.equal((await go('GET', '/api/donnees')).j.moi.provisoire, false);
-for (let i = 0; i < 3; i++) await go('POST', '/api/photos', jpg); const avant = env._kv.size, ck3 = ck;
+for (let i = 0; i < 3; i++) await photo(jpg); const avant = env._kv.size, ck3 = ck;
 ck = admin; assert.equal((await go('PUT', '/api/inscriptions', { mode: 'fermees' })).s, 200); assert.equal((await inscrire('ali', PA, code)).j.erreur, 'inscriptions_fermees');
 assert.notEqual((await go('PUT', '/api/inscriptions', { mode: 'code', renouveler: true })).j.code, code); assert.equal((await inscrire('ali', PA, code)).j.erreur, 'code_invitation');
 await go('PUT', '/api/inscriptions', { mode: 'ouvertes' }); assert.equal((await inscrire('ali', PA)).s, 200);
 assert.equal((await go('DELETE', '/api/moi', { actuelle: PA })).j.erreur, 'administrateur'); assert.equal((await go('DELETE', '/api/comptes/' + c.j.id)).s, 404);
-assert.equal((await go('DELETE', '/api/comptes/' + awa)).j.fini, true); assert.equal(env._kv.size, avant - 3); ck = ck3; assert.equal((await go('GET', '/api/donnees')).s, 401);
-for (const x of ['journal', 'preferences', 'connexions']) assert.equal(env._db.prepare(`select count(*) n from ${x} where compte = ?`).get(awa).n, 0, x);
+assert.equal((await go('DELETE', '/api/comptes/' + awa)).j.fini, true); assert.equal(env._kv.size, avant - 6); ck = ck3; assert.equal((await go('GET', '/api/donnees')).s, 401);
+for (const x of ['photos', 'journal', 'preferences', 'connexions']) assert.equal(env._db.prepare(`select count(*) n from ${x} where compte = ?`).get(awa).n, 0, x);
 entre(await entrer('ali', PA)); assert.equal((await go('DELETE', '/api/moi', { actuelle: PB })).j.erreur, 'mot_de_passe'); assert.equal((await go('DELETE', '/api/moi', { actuelle: PA })).j.fini, true); assert.equal((await entrer('ali', PA)).j.erreur, 'identifiants');
+// Backblaze : refus, connexion, déplacement, panne passagère, jeton expiré, quota, suppression
+ck = admin; const lier = (id, cle) => go('POST', '/api/stockage/b2', { id, cle }), vieille = (await photo(JP(1, 2, 3))).j.id, vue = async () => (await go('GET', '/api/comptes')).j.stockage;
+assert.equal((await lier(CLE_B2.id, 'K005mauvaise-cle-000000000')).j.erreur, 'b2_cle'); b2.bucketId = null; assert.equal((await lier(CLE_B2.id, CLE_B2.cle)).j.erreur, 'b2_bucket'); b2.bucketId = 'b1'; b2.droits = ['readFiles']; assert.equal((await lier(CLE_B2.id, CLE_B2.cle)).j.erreur, 'b2_droits'); b2.droits = ['readFiles', 'writeFiles', 'deleteFiles'];
+{ const x = (await lier(CLE_B2.id, CLE_B2.cle)).j; assert.equal(x.b2, 'photos-journal'); assert.equal(x.aDeplacer, 1); assert.equal(b2.fichiers.size, 0); assert(!JSON.stringify(env._db.prepare('select * from serveur').all()).includes(CLE_B2.cle), 'clé Backblaze en clair') }
+assert.equal((await go('POST', '/api/stockage/deplacer', {})).j.aDeplacer, 0); assert.equal(b2.fichiers.size, 1); assert(![...env._kv.keys()].some(k => k.startsWith('grande/'))); assert.equal((await (await go('GET', `/api/photos/${vieille}/grande`)).r.arrayBuffer()).byteLength, 5);
+b2.panneEnvoi = 1; const nv = (await photo(JP(8, 8))).j.id; assert(nv); b2.expire = true; assert.equal((await go('GET', `/api/photos/${nv}/grande`)).s, 200);
+b2.panneEnvoi = 2; { const k = env._kv.size; assert.equal((await photo(JP(9))).j.erreur, 'stockage'); assert.equal(env._kv.size, k, 'petite copie orpheline') } b2.panneEnvoi = 0;
+b2.bucketId = 'b9'; assert.equal((await lier(CLE_B2.id, CLE_B2.cle)).j.erreur, 'b2_autre'); b2.bucketId = 'b1'; await lier(CLE_B2.id, CLE_B2.cle);
+assert.equal((await go('PUT', '/api/stockage', { limiteMo: 10 })).j.limiteMo, 10); for (let i = 0; i < 9; i++) assert.equal((await photo(grosse(1048576), jpg)).s, 200); assert.equal((await photo(grosse(1048576), jpg)).j.erreur, 'quota_compte');
+await go('DELETE', '/api/photos/' + nv); assert.equal(b2.fichiers.size, 10); assert.equal((await vue()).photos, 10);
+await go('PUT', '/api/stockage', { limiteMo: 500 }); assert.equal((await inscrire('zoe', PA)).s, 200); const zoe = entre(await entrer('zoe', PA)).j.id; for (let i = 0; i < 14; i++) await photo(JP(i)); assert.equal(b2.fichiers.size, 24);
+ck = admin; assert.equal((await go('DELETE', '/api/comptes/' + zoe)).j.fini, false); assert.equal((await go('DELETE', '/api/comptes/' + zoe)).j.fini, true); assert.equal(b2.fichiers.size, 10);
 ck = admin; assert.equal((await go('GET', '/api/donnees')).j.trades.length, 1); await go('POST', '/api/deconnexion', {}); assert.equal((await go('GET', '/api/donnees')).s, 401);
 const recup = (identifiant, code) => go('POST', '/api/recuperation', { identifiant, preuve: PB, code }); assert.equal((await recup('daouda', 'faux')).j.erreur, 'recuperation'); assert.equal((await recup('awa', env.CLE_SECRETE)).j.erreur, 'recuperation');
 entre(await recup('daouda', env.CLE_SECRETE)); assert.equal((await go('GET', '/api/donnees')).j.trades.length, 1); assert.equal((await entrer('daouda', PA)).j.erreur, 'identifiants'); assert.equal((await entrer('daouda', PB)).s, 200);

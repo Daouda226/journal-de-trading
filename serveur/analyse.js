@@ -57,7 +57,7 @@ export const IA = {
       const [r, j] = await lire(Erreur, `${GOOGLE}/${modele}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': cle },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [...images.map(data => ({ inline_data: { mime_type: 'image/jpeg', data } })), { text: p.prompt }] }],
+          contents: [{ role: 'user', parts: [...images.map(({ type, data }) => ({ inline_data: { mime_type: type, data } })), { text: p.prompt }] }],
           generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: p.schema } }, maxOutputTokens: 16000 },
         }),
       });
@@ -81,7 +81,7 @@ export const IA = {
         body: JSON.stringify({
           model: modele, max_tokens: 8000,
           output_config: { effort: p.effort, format: { type: 'json_schema', schema: p.schema } },
-          messages: [{ role: 'user', content: [...images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: p.prompt }] }],
+          messages: [{ role: 'user', content: [...images.map(({ type, data }) => ({ type: 'image', source: { type: 'base64', media_type: type, data } })), { type: 'text', text: p.prompt }] }],
         }),
       });
       if (!r.ok) throw echecClaude(r, j, Erreur);

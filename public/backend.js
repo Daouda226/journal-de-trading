@@ -38,7 +38,11 @@ window.Backend = (() => {
     testerIA: (fournisseur, cle) => appel('POST', 'ia/test', { fournisseur, cle }),
     supprimerCle: f => appel('DELETE', 'ia/' + f),
     lien: id => '/api/photos/' + encodeURIComponent(id),
-    envoyerPhoto: async blob => (await appel('POST', 'photos', blob)).id,
+    grande: id => '/api/photos/' + encodeURIComponent(id) + '/grande',
+    async envoyerPhoto(p) { const f = new FormData(); f.append('grande', p); f.append('petite', p.petite); return (await appel('POST', 'photos', f)).id },
+    limiteStockage: limiteMo => appel('PUT', 'stockage', { limiteMo }),
+    connecterB2: (id, cle) => appel('POST', 'stockage/b2', { id, cle }),
+    deplacerPhotos: () => appel('POST', 'stockage/deplacer'),
     supprimerPhoto: id => appel('DELETE', 'photos/' + id),
     // images : fichiers neufs (Blob) ou noms de photos déjà enregistrées
     analyse(mode, images, candidats, signal) {

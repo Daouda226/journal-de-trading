@@ -1,5 +1,6 @@
 // Imite Cloudflare pour les tests : D1 sur SQLite, KV en mémoire, API Gemini et Claude simulées
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 export function environnement(extra = {}) {
   const db = new DatabaseSync(':memory:');
   const prep = (sql, a = []) => {
@@ -18,8 +19,26 @@ export const appels = [];
 export const ia = { reponse: null };
 export const CLE = { gemini: 'AIza-cle-de-test-gemini-0001', claude: 'sk-ant-cle-de-test-claude-0002' };
 const reel = globalThis.fetch;
+// Backblaze simulé
+export const b2 = { fichiers: new Map(), bucket: 'photos-journal', bucketId: 'b1', droits: ['readFiles', 'writeFiles', 'deleteFiles'], panneEnvoi: 0, expire: false, appels: 0 };
+export const CLE_B2 = { id: '005a1b2c3d4e5f60000000001', cle: 'K005abcdefghijklmnopqrstuvwxyz0' };
+async function faussB2(u, o) {
+  const rep = (x, status = 200) => new Response(JSON.stringify(x), { status }), a = o.headers?.Authorization; b2.appels++;
+  if (u.endsWith('b2_authorize_account')) { if (a !== 'Basic ' + Buffer.from(CLE_B2.id + ':' + CLE_B2.cle).toString('base64')) return rep({ code: 'unauthorized' }, 401); b2.expire = false; return rep({ authorizationToken: 'jeton', apiInfo: { storageApi: { apiUrl: 'https://api001.backblazeb2.com', downloadUrl: 'https://f001.backblazeb2.com', bucketId: b2.bucketId, bucketName: b2.bucket, capabilities: b2.droits } } }) }
+  if (u.startsWith('https://envoi.backblazeb2.com')) {
+    if (b2.panneEnvoi-- > 0) return rep({ code: 'service_unavailable' }, 503);
+    const c = Buffer.from(o.body), h = o.headers; if (createHash('sha1').update(c).digest('hex') !== h['X-Bz-Content-Sha1']) return rep({ code: 'bad_request' }, 400);
+    const f = 'f' + b2.fichiers.size + Math.random(); b2.fichiers.set(h['X-Bz-File-Name'], { f, c }); return rep({ fileId: f });
+  }
+  if (a !== 'jeton' || b2.expire) return rep({ code: 'expired_auth_token' }, 401);
+  if (u.includes('b2_get_upload_url?bucketId=' + b2.bucketId)) return rep({ uploadUrl: 'https://envoi.backblazeb2.com/x', authorizationToken: 'e' });
+  if (u.includes('/file/' + b2.bucket + '/')) { const x = b2.fichiers.get(u.split('/file/' + b2.bucket + '/')[1]); return x ? new Response(x.c) : rep({ code: 'not_found' }, 404) }
+  if (u.endsWith('b2_delete_file_version')) { const { fileName, fileId } = JSON.parse(o.body); if (b2.fichiers.get(fileName)?.f !== fileId) return rep({ code: 'file_not_present' }, 400); b2.fichiers.delete(fileName); return rep({}) }
+  return rep({ code: 'inattendu' }, 400);
+}
 globalThis.fetch = async (u, o = {}) => {
   u = String(u); const g = u.startsWith('https://generativelanguage.googleapis.com/'), a = u.startsWith('https://api.anthropic.com/');
+  if (u.includes('backblazeb2.com')) return faussB2(u, o);
   if (!g && !a) return reel(u, o);
   const rep = (x, status = 200) => new Response(JSON.stringify(x), { status }), h = o.headers;
   if ((g ? h['x-goog-api-key'] : h['x-api-key']) !== CLE[g ? 'gemini' : 'claude']) return g ? rep({ error: { message: 'API key not valid. Please pass a valid API key.' } }, 400) : rep({ error: { message: 'invalid x-api-key' } }, 401);

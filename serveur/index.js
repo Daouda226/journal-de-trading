@@ -4,8 +4,9 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { analyser, IA } from './analyse.js';
+import * as b2 from './stockage.js';
 
-const JOURS = 30, COOKIE = '__Host-session', PHOTO = /^[0-9a-f-]{36}\.jpg$/, UUID = /^[0-9a-f-]{36}$/;
+const JOURS = 30, COOKIE = '__Host-session', PHOTO = /^[0-9a-f-]{36}\.(jpg|webp|png)$/, UUID = /^[0-9a-f-]{36}$/;
 const hache = s => createHash('sha256').update(s).digest();
 const json = (x, status = 200, h = {}) => Response.json(x, { status, headers: { 'Cache-Control': 'no-store', ...h } });
 class Erreur extends Error { constructor(code, status = 400) { super(code); this.code = code; this.status = status } }
@@ -16,6 +17,8 @@ const TABLES = [
   'create index if not exists connexions_compte on connexions (compte)',
   'create table if not exists journal (compte text not null, id text not null, date text not null, doc text not null, primary key (compte, id))',
   'create table if not exists preferences (compte text not null, cle text not null, doc text not null, primary key (compte, cle))',
+  // octets : grande + petite ; lieu : 'kv' (Cloudflare) ou 'b2' (Backblaze) pour la grande
+  'create table if not exists photos (compte text not null, id text not null, octets integer not null, lieu text not null, ref text, primary key (compte, id))',
   'create table if not exists serveur (cle text primary key, doc text not null)',
   'create table if not exists compteurs (cle text primary key, total integer not null, fin integer not null)',
 ];
@@ -98,12 +101,51 @@ async function recuperation(req, env, ip) {
   await changerPreuve(env, c.id, p, 0);
   return ouvrirSession(env, c.id);
 }
+// ---------- Photos
+// Petite copie (listes, IA) dans KV ; grande photo (1 Mo maximum) dans Backblaze s'il est connecté, sinon dans KV.
+const GRANDE = 1048576, PETITE = 250000, cleGrande = (c, id) => `grande/${c}/${id}`;
+const TYPES = { jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png' }, typeDe = id => TYPES[id.split('.').pop()];
+const extension = o => o[0] === 0xff && o[1] === 0xd8 ? 'jpg' : o[0] === 0x89 && o[1] === 0x50 && o[2] === 0x4e && o[3] === 0x47 ? 'png' : Buffer.from(o.subarray(0, 4)).toString() === 'RIFF' && Buffer.from(o.subarray(8, 12)).toString() === 'WEBP' ? 'webp' : null;
+async function lireStockage(B) { const r = await B.prepare("select doc from serveur where cle = 'stockage'").first(); return r ? JSON.parse(r.doc) : { limiteMo: 500, b2: null } }
+const ecrireStockage = (B, d) => B.prepare("insert into serveur (cle, doc) values ('stockage', ?1) on conflict (cle) do update set doc = ?1").bind(JSON.stringify(d)).run();
+async function configB2(env) {
+  const d = await lireStockage(env.BASE); if (!d.b2) return null;
+  const [id, cle] = await Promise.all([dechiffrer(env, d.b2.id), dechiffrer(env, d.b2.cle)]); if (!id || !cle) throw new Erreur('stockage', 500);
+  return { id, cle };
+}
+async function ajouterPhoto(env, moi, grande, petite) {
+  const B = env.BASE, ext = extension(grande);
+  if (!ext || extension(petite) !== ext || grande.length > GRANDE || petite.length > PETITE) throw new Erreur('image');
+  const { limiteMo } = await lireStockage(B), octets = grande.length + petite.length, u = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
+  if (u.o + octets > limiteMo * 1e6) throw new Erreur('quota_compte', 413);
+  if (!await compter(B, `photos:${moi}:` + new Date().toISOString().slice(0, 10), 100, Date.now() + 2 * 864e5)) throw new Erreur('photos_jour', 429);
+  const id = randomUUID() + '.' + ext, cfg = await configB2(env);
+  const mettre = (k, o) => env.PHOTOS.put(k, o).catch(e => { console.error(e); throw new Erreur('stockage_plein', 507) });
+  await mettre(moi + '/' + id, petite);
+  try {
+    let ref = null;
+    if (cfg) ref = await b2.envoyer(cfg, moi + '/' + id, grande, typeDe(id), Erreur); else await mettre(cleGrande(moi, id), grande);
+    await B.prepare('insert into photos (compte, id, octets, lieu, ref) values (?, ?, ?, ?, ?)').bind(moi, id, octets, cfg ? 'b2' : 'kv', ref).run();
+  } catch (e) { await env.PHOTOS.delete(moi + '/' + id).catch(() => {}); throw e }
+  return id;
+}
+async function effacerPhoto(env, moi, p) {
+  if (p.lieu === 'b2') { const cfg = await configB2(env); if (!cfg) throw new Erreur('stockage', 502); await b2.supprimer(cfg, moi + '/' + p.id, p.ref, Erreur) }
+  else await env.PHOTOS.delete(cleGrande(moi, p.id));
+  await env.PHOTOS.delete(moi + '/' + p.id);
+  await env.BASE.prepare('delete from photos where compte = ? and id = ?').bind(moi, p.id).run();
+}
+async function vueStockage(B) {
+  const d = await lireStockage(B), t = (await B.prepare('select lieu, count(*) as n, sum(octets) as o from photos group by lieu').all()).results, de = l => t.find(x => x.lieu === l) || { n: 0, o: 0 };
+  return { limiteMo: d.limiteMo, b2: d.b2?.bucket || null, octets: de('kv').o + de('b2').o, photos: de('kv').n + de('b2').n, aDeplacer: d.b2 ? de('kv').n : 0 };
+}
+
 // Efface photos puis données. Les photos partent par lots : à rappeler tant que fini est faux.
 async function effacerCompte(env, id) {
   const B = env.BASE;
-  const l = await env.PHOTOS.list({ prefix: id + '/', limit: 400 });
-  for (let i = 0; i < l.keys.length; i += 20) await Promise.all(l.keys.slice(i, i + 20).map(k => env.PHOTOS.delete(k.name)));
-  if (!l.list_complete) return false;
+  const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
+  for (const p of l) await effacerPhoto(env, id, p);
+  if (l.length === 12) return false;
   await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
@@ -145,7 +187,7 @@ async function vueIA(B, env, moi) {
 const cleValide = v => { const c = String(v ?? '').trim(); if (!/^[\x21-\x7e]{20,300}$/.test(c)) throw new Erreur('cle'); return c };
 
 async function api(req, env, url) {
-  const m = req.method, [, , quoi, id] = url.pathname.split('/'), B = env.BASE;
+  const m = req.method, [, , quoi, id, sous] = url.pathname.split('/'), B = env.BASE;
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
   await preparer(B);
@@ -168,11 +210,36 @@ async function api(req, env, url) {
     if (m === 'PUT') { await changerPreuve(env, moi, x.preuve, 0); return ouvrirSession(env, moi) }
     if (m === 'DELETE') { if (compte.admin) throw new Erreur('administrateur', 403); return json({ fini: await effacerCompte(env, moi) }) }
   }
-  if (quoi === 'comptes' || quoi === 'inscriptions') { // administrateur seulement ; il ne voit ni les trades ni les photos des autres
+  if (quoi === 'comptes' || quoi === 'inscriptions' || quoi === 'stockage') { // administrateur seulement ; il ne voit ni les trades ni les photos des autres
     if (!compte.admin) throw new Erreur('interdit', 403);
     if (m === 'GET' && quoi === 'comptes') {
-      const l = await B.prepare('select c.id, c.identifiant, c.admin, c.cree, (select count(*) from journal j where j.compte = c.id) as trades from comptes c order by c.cree').all();
-      return json({ comptes: l.results, inscriptions: await lireInscriptions(B) });
+      const l = await B.prepare('select c.id, c.identifiant, c.admin, c.cree, (select count(*) from journal j where j.compte = c.id) as trades, (select coalesce(sum(octets), 0) from photos p where p.compte = c.id) as octets from comptes c order by c.cree').all();
+      return json({ comptes: l.results, inscriptions: await lireInscriptions(B), stockage: await vueStockage(B) });
+    }
+    if (quoi === 'stockage') {
+      const d = await lireStockage(B);
+      if (m === 'PUT' && !id) { d.limiteMo = borne((await req.json().catch(() => ({}))).limiteMo, 10, 1000000); await ecrireStockage(B, d); return json(await vueStockage(B)) }
+      if (m === 'POST' && id === 'b2') { // connecte Backblaze après un essai complet : écrire, relire, effacer
+        const x = await req.json().catch(() => ({})), cfg = { id: String(x.id ?? '').trim(), cle: String(x.cle ?? '').trim() };
+        if (!/^[A-Za-z0-9]{8,64}$/.test(cfg.id) || !/^[\x21-\x7e]{20,100}$/.test(cfg.cle)) throw new Erreur('b2_cle');
+        const s = await b2.ouvrir(cfg, Erreur, true);
+        if (d.b2 && d.b2.bucketId !== s.bucketId && await B.prepare("select 1 as ok from photos where lieu = 'b2' limit 1").first()) throw new Erreur('b2_autre');
+        const nom = 'essai/' + randomUUID(), o = Buffer.from('essai'), f = await b2.envoyer(cfg, nom, o, 'text/plain', Erreur), r = await b2.lire(cfg, nom, Erreur);
+        const relu = r.ok && (await r.text()) === 'essai'; await b2.supprimer(cfg, nom, f, Erreur); if (!relu) throw new Erreur('stockage', 502);
+        d.b2 = { id: await chiffrer(env, cfg.id), cle: await chiffrer(env, cfg.cle), bucket: s.bucket, bucketId: s.bucketId };
+        await ecrireStockage(B, d); return json(await vueStockage(B));
+      }
+      if (m === 'POST' && id === 'deplacer') { // par lots de 5 : à rappeler tant que aDeplacer n'est pas à zéro
+        const cfg = await configB2(env); if (!cfg) throw new Erreur('requete');
+        for (const p of (await B.prepare("select compte, id from photos where lieu = 'kv' limit 5").all()).results) {
+          const o = await env.PHOTOS.get(cleGrande(p.compte, p.id), 'arrayBuffer'); if (!o) throw new Erreur('photo_absente', 404);
+          const ref = await b2.envoyer(cfg, p.compte + '/' + p.id, new Uint8Array(o), typeDe(p.id), Erreur);
+          await B.prepare("update photos set lieu = 'b2', ref = ? where compte = ? and id = ?").bind(ref, p.compte, p.id).run();
+          await env.PHOTOS.delete(cleGrande(p.compte, p.id));
+        }
+        return json(await vueStockage(B));
+      }
+      throw new Erreur('requete', 404);
     }
     if (m === 'PUT' && quoi === 'inscriptions') {
       const x = await req.json().catch(() => ({})), r = await lireInscriptions(B), n = { mode: choix(x.mode, MODES), code: x.renouveler ? nouveauCode() : r.code };
@@ -186,8 +253,8 @@ async function api(req, env, url) {
     throw new Erreur('requete', 404);
   }
   if (m === 'GET' && quoi === 'donnees') {
-    const [t, r] = await B.batch([B.prepare('select id, doc from journal where compte = ? order by date desc, id').bind(moi), B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi)]), ia = await vueIA(B, env, moi);
-    return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire } });
+    const [t, r] = await B.batch([B.prepare('select id, doc from journal where compte = ? order by date desc, id').bind(moi), B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi)]), ia = await vueIA(B, env, moi), st = await lireStockage(B), oc = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
+    return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire, octets: oc.o, limite: st.limiteMo * 1e6 } });
   }
   if (quoi === 'trades' && UUID.test(id || '')) {
     if (m === 'PUT') {
@@ -235,22 +302,25 @@ async function api(req, env, url) {
   }
   if (quoi === 'photos') {
     if (m === 'POST' && !id) {
-      if (Number(req.headers.get('Content-Length')) > 3e6) throw new Erreur('image', 413);
-      const o = new Uint8Array(await req.arrayBuffer());
-      if (o.length > 3e6 || o[0] !== 0xff || o[1] !== 0xd8) throw new Erreur('image');
-      const nom = randomUUID() + '.jpg';
-      if (!await compter(B, `photos:${moi}:` + new Date().toISOString().slice(0, 10), 100, Date.now() + 2 * 864e5)) throw new Erreur('photos_jour', 429);
-      await env.PHOTOS.put(moi + '/' + nom, o);
-      return json({ id: nom });
+      if (Number(req.headers.get('Content-Length')) > GRANDE + PETITE + 5000) throw new Erreur('image', 413);
+      const f = await req.formData().catch(() => { throw new Erreur('requete') }), [g, p] = [f.get('grande'), f.get('petite')];
+      if (!(g instanceof Blob) || !(p instanceof Blob)) throw new Erreur('requete');
+      return json({ id: await ajouterPhoto(env, moi, new Uint8Array(await g.arrayBuffer()), new Uint8Array(await p.arrayBuffer())) });
     }
     if (PHOTO.test(id || '')) {
       if (m === 'DELETE') {
         if (await B.prepare(`select 1 as ok from journal where compte = ? and json_extract(doc, '$.photo') = ? and not (${MODIFIABLE})`).bind(moi, id).first()) throw new Erreur('verrouille', 409);
-        await env.PHOTOS.delete(moi + '/' + id); return json({ ok: true });
+        const p = await B.prepare('select id, lieu, ref from photos where compte = ? and id = ?').bind(moi, id).first(); if (p) await effacerPhoto(env, moi, p);
+        return json({ ok: true });
       }
       if (m === 'GET') {
-        const o = await env.PHOTOS.get(moi + '/' + id, 'stream'); if (!o) throw new Erreur('image', 404);
-        return new Response(o, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+        let o = null;
+        if (sous === 'grande') {
+          const p = await B.prepare('select lieu from photos where compte = ? and id = ?').bind(moi, id).first(); if (!p) throw new Erreur('image', 404);
+          if (p.lieu === 'b2') { const r = await b2.lire(await configB2(env), moi + '/' + id, Erreur); if (!r.ok) throw new Erreur('stockage', 502); o = r.body } else o = await env.PHOTOS.get(cleGrande(moi, id), 'stream');
+        } else o = await env.PHOTOS.get(moi + '/' + id, 'stream');
+        if (!o) throw new Erreur('image', 404);
+        return new Response(o, { headers: { 'Content-Type': typeDe(id), 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
       }
     }
   }
@@ -263,8 +333,8 @@ async function api(req, env, url) {
     for (const x of f.getAll('image').slice(0, 6)) {
       let o;
       if (typeof x === 'string') { if (!PHOTO.test(x)) throw new Erreur('image'); o = await env.PHOTOS.get(moi + '/' + x, 'arrayBuffer'); if (!o) throw new Erreur('photo_absente', 404) } else o = await x.arrayBuffer();
-      const b = Buffer.from(o); if (b.length > 3e6 || b[0] !== 0xff || b[1] !== 0xd8) throw new Erreur('image');
-      images.push(b.toString('base64'));
+      const b = Buffer.from(o), e = extension(b); if (b.length > 1.5e6 || !e) throw new Erreur('image');
+      images.push({ type: TYPES[e], data: b.toString('base64') });
     }
     let candidats; try { candidats = JSON.parse(f.get('candidats') || '[]') } catch { throw new Erreur('requete') }
     const autorise = () => compter(B, jourAnalyse(moi), d.limite, Date.now() + 2 * 864e5);

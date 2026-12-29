@@ -61,7 +61,7 @@ textarea{min-height:90px;resize:vertical}
 <main class="w">
 <section id="p-trade"><h2 id="fT">Nouveau trade</h2>
 <div class="two"><div>
-<div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
+<div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.<br>JPG, PNG, WebP, GIF, BMP, AVIF ou SVG, réduite à 1 Mo.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
 <div class="row"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="pick" type="file" accept="image/*" hidden>
 <div class="duo"><label>Devise<select id="actif" form="f" required></select></label><label>Sens du trade<select id="sens" form="f"><option value="achat">Achat</option><option value="vente">Vente</option></select></label><label>Unité de temps<select id="ut" form="f" required><option value="">Choisir…</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option selected>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label></div>
@@ -161,11 +161,24 @@ function tab(n){for(const x of['trade','histo','bilan']){$('p-'+x).hidden=x!==n;
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 
 // Photo
-async function shrink(file){
-  const im=await createImageBitmap(file),k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');
-  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-  return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.85));
+// Accepte tous les formats que le navigateur sait lire, puis réduit l'image sous la limite de poids.
+async function decoder(file){
+  const svg=/svg/.test(file.type)||/\.svg$/i.test(file.name||'');
+  if(!svg)try{return await createImageBitmap(file)}catch{}
+  const u=URL.createObjectURL(svg&&!file.type?new Blob([file],{type:'image/svg+xml'}):file);
+  try{const i=new Image();i.src=u;await i.decode();if(svg)i.agrandir=true;return i}finally{setTimeout(()=>URL.revokeObjectURL(u),5000)}
 }
+async function encoder(im,max,limite){
+  const w=im.naturalWidth||im.width||1600,h=im.naturalHeight||im.height||900,c=document.createElement('canvas'),x=c.getContext('2d');
+  const faire=(t,q)=>new Promise(ok=>c.toBlob(ok,t,q));
+  for(let m=max;m>300;m*=.8){
+    const k=im.agrandir?m/Math.max(w,h):Math.min(1,m/Math.max(w,h));c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    for(const q of[.9,.8,.7,.55]){let b=await faire('image/webp',q);if(b?.type!=='image/webp')b=await faire('image/jpeg',q);if(b&&b.size<=limite)return b}
+  }
+  throw Error('image');
+}
+async function shrink(file){return encoder(await decoder(file),2560,1e6)}
 function showPhoto(u){if(u)$('drop').classList.remove('on');$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
 let confirme=false;
 const deconfirmer=()=>{if(!confirme)return;confirme=false;$('bSave').textContent=edit?'Enregistrer les changements':'Enregistrer le trade';$('fMsg').textContent=''};
@@ -174,7 +187,7 @@ function resetCmp(){deconfirmer();run++;ctl?.abort();sig='';avis=null;$('res').h
 async function take(file){
   if(!file)return;
   try{const b=await shrink(file);resetCmp();photo=b;photoId=null;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=URL.createObjectURL(b);showPhoto(prevUrl)}
-  catch{$('cmpT').textContent='Cette image ne peut pas être lue. Essayez une capture en JPG ou PNG.'}
+  catch{$('cmpT').textContent=/hei[cf]/i.test(file.type+' '+file.name)?'Ce navigateur ne lit pas le format HEIC. Utilisez « Prendre une photo », une capture d’écran, ou enregistrez la photo en JPG.':'Cette image ne peut pas être lue. Essayez en JPG, PNG ou WebP.'}
 }
 $('bCam').onclick=()=>$('cam').click();$('bPick').onclick=()=>$('pick').click();
 for(const i of['cam','pick'])$(i).onchange=e=>{take(e.target.files[0]);e.target.value=''};

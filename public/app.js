@@ -12,7 +12,7 @@ const day=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleDateString('fr-FR
 // Un trade Réussi ou Perdant est définitif : ni modification, ni suppression.
 const fige=t=>t?.resu==='gagne'||t?.resu==='perdu';
 const closed=()=>trades.filter(t=>t.resu!=='ouvert');
-const pic=id=>id?`<img src="${esc(B.lien(id))}" data-p alt="Graphique" loading="lazy">`:'<div></div>';
+const pic=id=>id?`<img src="${esc(B.lien(id))}" data-p="${esc(id)}" alt="Graphique" loading="lazy">`:'<div></div>';
 const say=t=>{$('note').hidden=!t;$('noteT').textContent=t||''};
 // Taux de réussite : les trades neutres ne comptent ni comme gagnés ni comme perdus.
 // Chaque trade est classé par devise : « eurusd », « EUR-USD » et « EUR/USD » donnent la même catégorie.
@@ -41,11 +41,24 @@ function tab(n){for(const x of ONGLETS){$('p-'+x).hidden=x!==n;$('t-'+x).setAttr
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 
 // Photo
-async function shrink(file){
-  const im=await createImageBitmap(file),k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement('canvas');
-  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-  return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.8));
+// Accepte tous les formats que le navigateur sait lire, puis réduit l'image sous la limite de poids.
+async function decoder(file){
+  const svg=/svg/.test(file.type)||/\.svg$/i.test(file.name||'');
+  if(!svg)try{return await createImageBitmap(file)}catch{}
+  const u=URL.createObjectURL(svg&&!file.type?new Blob([file],{type:'image/svg+xml'}):file);
+  try{const i=new Image();i.src=u;await i.decode();if(svg)i.agrandir=true;return i}finally{setTimeout(()=>URL.revokeObjectURL(u),5000)}
 }
+async function encoder(im,max,limite){
+  const w=im.naturalWidth||im.width||1600,h=im.naturalHeight||im.height||900,c=document.createElement('canvas'),x=c.getContext('2d');
+  const faire=(t,q)=>new Promise(ok=>c.toBlob(ok,t,q));
+  for(let m=max;m>300;m*=.8){
+    const k=im.agrandir?m/Math.max(w,h):Math.min(1,m/Math.max(w,h));c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    for(const q of[.9,.8,.7,.55]){let b=await faire('image/webp',q);if(b?.type!=='image/webp')b=await faire('image/jpeg',q);if(b&&b.size<=limite)return b}
+  }
+  throw Error('image');
+}
+async function shrink(file){const im=await decoder(file),g=await encoder(im,2560,1e6);g.petite=await encoder(im,1200,12e4);if(g.petite.type!==g.type)throw Error('image');return g}
 function showPhoto(u){if(u)$('drop').classList.remove('on');$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
 let confirme=false;
 const deconfirmer=()=>{if(!confirme)return;confirme=false;$('bSave').textContent=edit?'Enregistrer les changements':'Enregistrer le trade';$('fMsg').textContent=''};
@@ -54,7 +67,7 @@ function resetCmp(){deconfirmer();run++;ctl?.abort();sig='';avis=null;$('res').h
 async function take(file){
   if(!file)return;
   try{const b=await shrink(file);resetCmp();photo=b;photoId=null;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=URL.createObjectURL(b);showPhoto(prevUrl)}
-  catch{$('cmpT').textContent='Cette image ne peut pas être lue. Essayez une capture en JPG ou PNG.'}
+  catch{$('cmpT').textContent=/hei[cf]/i.test(file.type+' '+file.name)?'Ce navigateur ne lit pas le format HEIC. Utilisez « Prendre une photo », une capture d’écran, ou enregistrez la photo en JPG.':'Cette image ne peut pas être lue. Essayez en JPG, PNG ou WebP.'}
 }
 $('bCam').onclick=()=>$('cam').click();$('bPick').onclick=()=>$('pick').click();
 for(const i of['cam','pick'])$(i).onchange=e=>{take(e.target.files[0]);e.target.value=''};
@@ -85,7 +98,7 @@ $('bCmp').onclick=async()=>{
   gate();$('bStop').hidden=false;const st=t=>{if(me===run)$('cmpT').textContent=t};
   try{
     st('Lecture du graphique…');
-    const img=photo||photoId;
+    const img=photo?photo.petite:photoId; // l'IA reçoit la petite copie, plus rapide
     await describeMissing(c.signal);
     const cand=closed().filter(t=>t.sig&&t.sens===sens&&t.actif===act&&t.ut===ut&&t.id!==edit).slice(0,150);
     st(`Recherche parmi ${cand.length} trade${cand.length>1?'s':''} ${act} ${ut} à ${sens==='achat'?'l’achat':'la vente'}…`);
@@ -145,7 +158,7 @@ $('f').onsubmit=async e=>{
     up=null;clearForm();msg.textContent='Trade enregistré.';await charger();
   }catch(x){
     if(up)B.supprimerPhoto(up).catch(()=>{});
-    msg.textContent=x?.code==='verrouille'?'Ce trade est déjà clôturé : il ne peut plus être modifié.':x?.code==='photos_jour'?'Vous avez atteint la limite de 100 photos par jour.':'Le trade n’a pas été enregistré. Vérifiez votre connexion, puis réessayez.';
+    msg.textContent=x?.code==='verrouille'?'Ce trade est déjà clôturé : il ne peut plus être modifié.':({photos_jour:'Vous avez atteint la limite de 100 photos par jour.',quota_compte:'Votre espace photos est plein. Demandez à l’administrateur de l’augmenter.',stockage_plein:'Le stockage de l’application est plein. Prévenez l’administrateur.',stockage:'Le stockage des photos ne répond pas. Réessayez plus tard.'})[x?.code]||('Le trade n’a pas été enregistré. Vérifiez votre connexion, puis réessayez.');
   }finally{saving=false;gate()}
 };
 function load(id){
@@ -171,7 +184,7 @@ $('list').onclick=async e=>{
   b.disabled=true;const t=trades.find(t=>t.id===b.dataset.rm);if(fige(t))return drawList();
   try{await B.supprimer(b.dataset.rm);if(t?.photo)B.supprimerPhoto(t.photo).catch(()=>{});if(edit===b.dataset.rm)clearForm();await charger()}catch{b.disabled=false;b.textContent='Échec, réessayer'}
 };
-document.addEventListener('click',e=>{if(e.target.matches?.('img[data-p]')){$('zImg').src=e.target.src;$('zoom').showModal()}});$('zClose').onclick=()=>$('zoom').close();
+document.addEventListener('click',e=>{if(e.target.matches?.('img[data-p]')){$('zImg').src=B.grande(e.target.dataset.p);$('zoom').showModal()}});$('zClose').onclick=()=>$('zoom').close();
 $('bCsv').onclick=()=>{
   const c=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^-?[\d,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},k=['date','actif','sens','ut','resu','pnl','com'];
   const texte='\ufeff'+[['Date','Devise','Sens','Unité','Résultat','Gain ou perte','Commentaires'].map(c).join(';'),...pool().map(t=>k.map(x=>c(x==='resu'?RES[t.resu]:typeof t[x]==='number'?String(t[x]).replace('.',','):t[x])).join(';'))].join('\r\n'),l=document.createElement('a');l.href=URL.createObjectURL(new Blob([texte],{type:'text/csv'}));l.download='journal-trading.csv';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),5000)
@@ -292,7 +305,7 @@ async function ouvrir(id){
 }
 function quitter(){
   try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=true;$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();draw();accueil();
+  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();draw();accueil();
 }
 // Comptes
 const ERREUR={identifiants:'Identifiant ou mot de passe incorrect.',mot_de_passe:'Le mot de passe actuel est incorrect.',essais:'Trop d’essais. Réessayez dans une heure.',configuration:'Le secret CLE_SECRETE manque dans Cloudflare, ou compte moins de 20 caractères.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',identifiant:'L’identifiant doit avoir 3 à 30 caractères : lettres sans accent, chiffres, point, tiret.',identifiant_pris:'Cet identifiant est déjà pris.',recuperation:'Cet identifiant n’est pas administrateur, ou le code est incorrect.',code_invitation:'Code d’invitation incorrect.',code_installation:'Code d’installation incorrect. C’est la valeur de CLE_SECRETE dans Cloudflare.',inscriptions_fermees:'La création de compte est fermée.',session:'Votre session a expiré. Reconnectez-vous.'};
@@ -316,7 +329,8 @@ $('login').onsubmit=async e=>{
   catch(x){$('inMsg').textContent=ERREUR[x?.code]||'Le serveur a rencontré une erreur. Réessayez.'}
   finally{$('bIn').disabled=false}
 };
-function voirMoi(){if(!moi)return;$('c-nom').textContent=$('c-user').value=moi.identifiant;$('c-prov').hidden=!moi.provisoire;$('c-del').hidden=moi.admin}
+const mo=o=>o>=1e9?(o/1e9).toLocaleString('fr-FR',{maximumFractionDigits:1})+' Go':(o/1e6).toLocaleString('fr-FR',{maximumFractionDigits:1})+' Mo';
+function voirMoi(){if(!moi)return;$('c-nom').textContent=$('c-user').value=moi.identifiant;$('c-prov').hidden=!moi.provisoire;$('c-del').hidden=moi.admin;$('c-esp').textContent=`Photos : ${mo(moi.octets)} sur ${mo(moi.limite)}`}
 $('c-form').onsubmit=async e=>{
   e.preventDefault();const n=$('c-new').value,s=souci(n,$('c-new2').value,moi.identifiant);if(s){$('c-msg').textContent=s;return}
   $('c-save').disabled=true;$('c-msg').textContent='Changement…';
@@ -333,11 +347,22 @@ $('c-del').onclick=async()=>{
 let comptes=[];
 function voirInscriptions(r){$('a-mode').value=r.mode;$('a-code').textContent=r.code;$('a-codeB').hidden=r.mode!=='code'}
 async function voirComptes(){
-  $('a-bloc').hidden=!moi?.admin;if(!moi?.admin||!enLigne)return;
-  try{const r=await B.comptes();comptes=r.comptes;voirInscriptions(r.inscriptions);
-    $('a-liste').innerHTML=comptes.map(c=>`<li><span><b>${esc(c.identifiant)}</b>${c.admin?' (administrateur)':''}<br><span class="mute">Créé le ${esc(new Date(c.cree).toLocaleDateString('fr-FR'))} · ${c.trades} trade${c.trades>1?'s':''}</span></span>${c.admin?'':`<span class="row" style="margin:0"><button data-reinit="${esc(c.id)}">Réinitialiser le mot de passe</button><button data-suppr="${esc(c.id)}">Supprimer</button></span>`}</li>`).join('')}
+  $('a-bloc').hidden=$('s-bloc').hidden=!moi?.admin;if(!moi?.admin||!enLigne)return;
+  try{const r=await B.comptes();comptes=r.comptes;voirStockage(r.stockage);voirInscriptions(r.inscriptions);
+    $('a-liste').innerHTML=comptes.map(c=>`<li><span><b>${esc(c.identifiant)}</b>${c.admin?' (administrateur)':''}<br><span class="mute">Créé le ${esc(new Date(c.cree).toLocaleDateString('fr-FR'))} · ${c.trades} trade${c.trades>1?'s':''} · ${mo(c.octets)}</span></span>${c.admin?'':`<span class="row" style="margin:0"><button data-reinit="${esc(c.id)}">Réinitialiser le mot de passe</button><button data-suppr="${esc(c.id)}">Supprimer</button></span>`}</li>`).join('')}
   catch{$('a-msg').textContent='Impossible de charger les comptes.'}
 }
+// Stockage des photos (administrateur)
+function voirStockage(s){
+  const max=s.b2?10e9:1e9;$('s-etat').textContent=`${s.photos} photo${s.photos>1?'s':''} · ${mo(s.octets)} utilisés`;$('s-bar').style.width=Math.min(100,s.octets/max*100)+'%';
+  $('s-lieu').textContent=s.b2?`Grandes photos : Backblaze, bucket « ${s.b2} » (10 Go gratuits).`:'Grandes photos : Cloudflare (1 Go gratuit). Connectez Backblaze pour passer à 10 Go.';
+  $('s-lim').value=s.limiteMo;$('s-dep').hidden=!s.aDeplacer;$('s-dep').textContent=`Déplacer ${s.aDeplacer} photo${s.aDeplacer>1?'s':''} vers Backblaze`;$('s-ok').textContent=s.b2?'Remplacer la clé':'Connecter Backblaze';
+}
+const ERRST={b2_cle:'Backblaze refuse ces clés. Vérifiez keyID et applicationKey.',b2_bucket:'Cette clé doit être limitée à un seul bucket. Créez-en une nouvelle en choisissant votre bucket.',b2_droits:'Cette clé doit autoriser la lecture et l’écriture (Read and Write).',b2_autre:'Des photos sont déjà dans un autre bucket. Utilisez une clé de ce même bucket.',stockage_plein:'La limite de Backblaze est atteinte.',stockage:'Backblaze ne répond pas correctement. Réessayez plus tard.'};
+async function agirST(texte,f){for(const i of['s-ok','s-dep','s-limB'])$(i).disabled=true;$('s-msg').textContent=texte;try{$('s-msg').textContent=await f()}catch(x){$('s-msg').textContent=ERRST[x?.code]||'Échec. Réessayez.'}finally{for(const i of['s-ok','s-dep','s-limB'])$(i).disabled=false}}
+$('s-form').onsubmit=e=>{e.preventDefault();agirST('Essai de connexion à Backblaze…',async()=>{voirStockage(await B.connecterB2($('s-id').value,$('s-cle').value));$('s-form').reset();return 'Backblaze est connecté. Les nouvelles photos y seront enregistrées.'})};
+$('s-dep').onclick=()=>agirST('Déplacement des photos…',async()=>{let s;do{s=await B.deplacerPhotos();voirStockage(s);$('s-msg').textContent=`Encore ${s.aDeplacer} à déplacer…`}while(s.aDeplacer);return 'Toutes les photos sont sur Backblaze.'});
+$('s-limB').onclick=()=>agirST('Enregistrement…',async()=>{voirStockage(await B.limiteStockage(Math.max(10,Math.min(1e6,Math.round(num($('s-lim').value)??500)))));return 'Limite enregistrée.'});
 const regler=async(mode,neuf)=>{try{voirInscriptions(await B.inscriptions(mode,neuf));$('a-msg').textContent='Enregistré.'}catch{$('a-msg').textContent='Échec. Réessayez.'}};
 $('a-mode').onchange=()=>regler($('a-mode').value,false);$('a-renouv').onclick=()=>regler('code',true);
 $('a-liste').onclick=async e=>{

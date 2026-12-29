@@ -8,6 +8,12 @@ random.seed(4); im = Image.new('RGB', (900, 600), '#fff'); d = ImageDraw.Draw(im
 for x in range(30, 870, 20):
     n = max(60, min(540, y + random.randint(-45, 38))); d.rectangle([x, min(y, n), x + 11, max(y, n) + 2], fill='#1a9' if n < y else '#d44'); y = n
 im.save(SORTIE / 'c.jpg')
+for e in ('png', 'gif', 'bmp', 'webp', 'avif'):
+    try: im.save(SORTIE / f'c.{e}')
+    except Exception as x: print('non testé :', e, x)
+Image.effect_noise((4200, 3100), 90).convert('RGB').save(SORTIE / 'enorme.png')
+(SORTIE / 'c.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="#fff"/><path d="M5 90L60 40L120 60L190 10" fill="none" stroke="red" stroke-width="4"/></svg>')
+(SORTIE / 'c.heic').write_bytes(b'\0\0\0\x18ftypheic' + b'\0' * 200)
 etat = lambda q='': json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(U + '/_test' + q))
 erreurs = []
 def attendre(g, js): # la politique de sécurité de la page interdit wait_for_function
@@ -20,7 +26,7 @@ with sync_playwright() as p:
     for nom, w, theme in [('ordi', 1100, 'light'), ('mobile', 390, 'dark')]:
         s = subprocess.Popen(['node', '--no-warnings', str(ICI / 'local.mjs'), str(SORTIE / 'c.jpg')], stdout=subprocess.PIPE); s.stdout.readline()
         try:
-            c = nav.new_context(viewport={'width': w, 'height': 850}, color_scheme=theme); c.route('**/fonts.*/**', lambda r: r.abort()); g = c.new_page()
+            c = nav.new_context(viewport={'width': w, 'height': 850}, color_scheme=theme); c.route('**/fonts.*/**', lambda r: r.abort()); c.add_init_script('const o=URL.createObjectURL;URL.createObjectURL=b=>{window.DERNIER=[b.size,b.type];return o.call(URL,b)}'); g = c.new_page()
             g.on('pageerror', lambda e: erreurs.append(str(e))); g.on('console', lambda m: erreurs.append(m.text) if 'Content Security Policy' in m.text else None)
             g.goto(U); attendre(g, "inT.textContent.includes('administrateur')"); g.fill('#ident', 'daouda'); g.fill('#mdp', 'court'); g.fill('#mdp2', 'court'); g.fill('#code', 'cle-secrete-de-test-0123456789'); g.click('#bIn'); assert '10 caractères' in g.inner_text('#inMsg')
             g.fill('#mdp', 'mot-de-passe-de-test'); g.fill('#mdp2', 'mot-de-passe-de-test'); g.click('#bIn'); attendre(g, "k1.textContent==='0'&&!tete.hidden"); etat('?exemples=daouda'); g.click('#bOut'); g.wait_for_selector('#login')
@@ -33,6 +39,10 @@ with sync_playwright() as p:
             assert '…0001' in g.inner_text('#ia-etat') and g.input_value('#ia-cle') == ''; g.screenshot(path=str(SORTIE / f'{nom}3.png'), full_page=True)
             g.reload(); attendre(g, "k1.textContent==='9'"); g.click('#t-regl'); assert g.is_checked('#ia-gemini') and g.input_value('#ia-modele') == 'gemini-3.5-flash-lite' and g.input_value('#ia-limite') == '30'
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'réglages : la page déborde'; g.click('#t-trade')
+            for e in ('c.png', 'c.gif', 'c.bmp', 'c.webp', 'c.avif', 'c.svg', 'enorme.png'):
+                if not (SORTIE / e).exists(): continue
+                g.evaluate("prev.removeAttribute('src')"); g.set_input_files('#pick', str(SORTIE / e)); attendre(g, "prev.naturalWidth>0"); n = g.evaluate("DERNIER"); assert n[0] <= 1e6 and n[1] == 'image/webp', (e, n); print(nom, e, n[0] // 1000, 'Ko')
+            g.set_input_files('#pick', str(SORTIE / 'c.heic')); attendre(g, "cmpT.textContent.includes('HEIC')"); g.click('#bClr')
             g.set_input_files('#pick', str(SORTIE / 'c.jpg')); attendre(g, "cmpT.textContent.includes('Choisissez la devise')"); assert g.is_disabled('#bCmp') and g.input_value('#ut') == 'M30' and g.input_value('#fu') == ''; g.select_option('#actif', 'EUR/USD'); g.wait_for_selector('#bCmp:enabled'); g.select_option('#ut', 'H1'); g.wait_for_selector('#bCmp:enabled'); g.click('#bCmp'); g.wait_for_selector('#verdict')
             assert '3 réussis sur 5' in g.inner_text('#verdict'), g.inner_text('#verdict')
             a = etat()['appels']; assert '[5]' in a[1]['t'] and '[6]' not in a[1]['t'], 'autre devise ou unité comparée'; assert 'XAU' not in g.inner_text('#res'); assert [x['n'] for x in a] == [1, 1, 5]; assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
@@ -43,7 +53,7 @@ with sync_playwright() as p:
             assert any(t['actif'] == 'GBP/USD' and t['date'][:10] == J and t['pnl'] == -30.5 and t['photo'] and not t['avis'] for t in etat()['trades']) and etat()['photos'] == 10
             assert g.input_value('#ut') == 'M30'; g.select_option('#actif', 'USD/JPY'); g.select_option('#ut', 'H4'); g.click('#bSave'); assert 'obligatoire' in g.inner_text('#fMsg') and len(etat()['trades']) == 10 and g.input_value('#ut') == 'H4', 'enregistré sans photo'
             g.select_option('#actif', 'EUR/JPY'); g.select_option('#ut', 'M15'); g.fill('#date', '2026-11-03'); g.reload(); attendre(g, "k1.textContent==='10'&&actif.value==='EUR/JPY'&&ut.value==='M15'&&date.value==='2026-11-03'")
-            g.click('#t-histo'); assert 'Commentaires\nEntrée après confirmation' in g.inner_text('#list') and g.inner_text('#list').count('Commentaires') == 9; assert g.inner_text('#cats').split('\n') == ['Toutes (10)', 'EUR/USD (7)', 'XAU/USD (2)', 'GBP/USD (1)'], g.inner_text('#cats'); g.click('[data-cat="XAU/USD"]'); assert g.locator('#list .t').count() == 2; attendre(g, "document.querySelector('#list img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'{nom}4.png')); g.click('[data-cat=""]'); g.select_option('#fu', 'M5'); assert g.locator('#list .t').count() == 1; g.select_option('#fu', '')
+            g.click('#t-histo'); assert 'Commentaires\nEntrée après confirmation' in g.inner_text('#list') and g.inner_text('#list').count('Commentaires') == 9; assert g.inner_text('#cats').split('\n') == ['Toutes (10)', 'EUR/USD (7)', 'XAU/USD (2)', 'GBP/USD (1)'], g.inner_text('#cats'); g.click('[data-cat="XAU/USD"]'); assert g.locator('#list .t').count() == 2; attendre(g, "document.querySelector('#list img').naturalWidth>0"); g.click('#list img'); attendre(g, "zImg.naturalWidth>0&&zImg.src.endsWith('/grande')"); g.click('#zClose'); g.screenshot(path=str(SORTIE / f'{nom}4.png')); g.click('[data-cat=""]'); g.select_option('#fu', 'M5'); assert g.locator('#list .t').count() == 1; g.select_option('#fu', '')
             assert g.locator('[data-ed],[data-rm]').count() == 0, 'trade clôturé modifiable'
             g.click('#t-trade'); g.set_input_files('#pick', str(SORTIE / 'c.jpg')); attendre(g, "prev.naturalWidth>0"); g.fill('#date', J); g.click('#bSave'); attendre(g, "k4.textContent==='1'"); assert etat()['photos'] == 11
             g.click('#t-histo'); assert g.locator('[data-ed]').count() == 1; g.click('[data-ed]'); attendre(g, "prev.naturalWidth>0"); g.fill('#com', 'modifié'); g.click('#bSave'); attendre(g, "fMsg.textContent==='Trade enregistré.'"); assert len(etat()['trades']) == 11 and any(t['com'] == 'modifié' and t['date'][:10] == J for t in etat()['trades'])
@@ -74,6 +84,8 @@ with sync_playwright() as p:
             attendre(g, "!bMode.hidden"); g.click('#bMode'); g.fill('#ident', 'awa'); g.fill('#mdp', 'awa-mot-de-passe'); g.fill('#mdp2', 'awa-mot-de-passe'); g.fill('#code', 'FAUX'); g.click('#bIn'); attendre(g, "inMsg.textContent.includes('invitation incorrect')"); g.screenshot(path=str(SORTIE / f'{nom}6.png'))
             g.fill('#code', code); g.click('#bIn'); attendre(g, "!tete.hidden&&note.hidden"); assert g.inner_text('#k1') == '0'; g.click('#t-histo'); assert 'vide' in g.inner_text('#list'); g.click('#t-regl'); assert g.is_hidden('#a-bloc') and g.is_visible('#c-del') and g.is_checked('#ia-aucune')
             g.click('#bOut'); g.wait_for_selector('#login'); entrer('daouda', 'mot-de-passe-de-test'); assert g.inner_text('#k1') == '10'; g.click('#t-regl'); attendre(g, "document.querySelectorAll('#a-liste li').length===2"); assert g.is_hidden('#c-del')
+            g.fill('#s-id', '005a1b2c3d4e5f60000000001'); g.fill('#s-cle', 'K005mauvaise-cle-000000000'); g.click('#s-ok'); attendre(g, "document.getElementById('s-msg').textContent.includes('refuse')")
+            g.fill('#s-cle', 'K005abcdefghijklmnopqrstuvwxyz0'); g.click('#s-ok'); attendre(g, "document.getElementById('s-msg').textContent.includes('est connecté')"); assert 'Déplacer 10 photos' in g.inner_text('#s-dep'); g.click('#s-dep'); attendre(g, "document.getElementById('s-msg').textContent.includes('Toutes les photos')"); assert etat()['b2'] == 10 and g.is_hidden('#s-dep')
             g.click('[data-reinit]'); g.click('[data-reinit]'); attendre(g, "document.getElementById('a-msg').textContent.includes('provisoire de awa')"); prov = g.inner_text('#a-msg').split(' : ')[1].split(' ')[0]; assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'comptes : la page déborde'; g.screenshot(path=str(SORTIE / f'{nom}7.png'), full_page=True)
             g.click('#bOut'); g.wait_for_selector('#login'); entrer('awa', prov); g.click('#t-regl'); assert g.is_visible('#c-prov'); g.fill('#c-old', prov); g.fill('#c-new', 'nouveau-mot-de-passe'); g.fill('#c-new2', 'nouveau-mot-de-passe'); g.click('#c-save'); attendre(g, "document.getElementById('c-msg').textContent.includes('changé')"); assert g.is_hidden('#c-prov')
             g.click('#bOut'); g.wait_for_selector('#login'); entrer('daouda', 'mot-de-passe-de-test'); g.click('#t-regl'); attendre(g, "document.querySelectorAll('#a-liste li').length===2"); g.click('[data-suppr]'); g.click('[data-suppr]'); attendre(g, "document.querySelectorAll('#a-liste li').length===1"); assert len(etat()['trades']) == 10
