@@ -46,6 +46,7 @@ section{padding-block:26px 56px}
 #drop.on{border-color:var(--link)}#drop img{display:block;width:100%;max-height:520px;object-fit:contain}
 #drop div{padding:24px;max-width:36ch}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+@media(max-width:560px){#drop{min-height:150px}#drop div{padding:14px}#drop h3{font-size:17px}#drop p{font-size:13px}#drop img{max-height:260px}#photoBtns{flex-wrap:nowrap;gap:8px}#photoBtns button{flex:1 1 0;min-width:0;padding-inline:6px;font-size:15px}}
 form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-content:start}
 form .full{grid-column:1/-1}label{display:block;font-size:14px;font-weight:600}
 input,select,textarea{width:100%;min-height:44px;margin-top:4px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px;font-weight:400}
@@ -53,16 +54,26 @@ textarea{min-height:90px;resize:vertical}
 #res{margin-top:22px}
 #verdict{padding:18px;border-radius:8px;color:#fff;background:#55534d}
 #verdict.ok{background:#08704f}#verdict.no{background:#a92716}
-#verdict b{display:block;font-size:26px;line-height:1.15}#verdict p{margin-top:6px}
+#verdict>b{display:block;font-size:24px;line-height:1.15}#verdict>p{margin-top:6px}
+.chif{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin-top:14px}
+.chif div{background:#ffffff24;border-radius:8px;padding:10px 12px}.chif b{display:block;font-size:24px;line-height:1.1}
+.chif span{display:block;font-size:14px}.chif small{display:block;font-size:13px;opacity:.9;margin-top:4px}.chif i{font-style:normal;margin-right:4px}
+#res h3{margin-top:22px}.ms{list-style:none;padding:0;margin:0}.m p{margin-top:4px}.m.hors{opacity:.75}
+.mh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:14px;font-weight:600;background:var(--soft)}.pill.g{background:var(--win);color:var(--bg)}.pill.p{background:var(--loss);color:var(--bg)}
+.sim{display:flex;align-items:center;gap:10px;margin-top:6px}.sim .bar{flex:1;margin:0}
+.note{border-left:3px solid var(--line);padding-left:10px;color:var(--mute);font-size:14px;font-style:italic}
+#res details{margin-top:18px}#res summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .m{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;padding-block:14px;border-bottom:1px solid var(--line)}
 .m img,.t img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px;background:var(--soft);cursor:zoom-in;display:block}
 .bar{height:8px;background:var(--soft);border-radius:4px;margin-block:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--link)}
+@media(max-width:560px){.m{grid-template-columns:84px minmax(0,1fr);gap:10px}.chif{gap:8px}.chif b{font-size:20px}.chif div{padding:8px 10px}.chif small{font-size:12px}}
 </style>
 <main class="w">
 <section id="p-trade"><h2 id="fT">Nouveau trade</h2>
 <div class="two"><div>
 <div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.<br>JPG, PNG, WebP, GIF, BMP, AVIF ou SVG, réduite à 1 Mo.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
-<div class="row"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
+<div class="row" id="photoBtns"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="pick" type="file" accept="image/*" hidden>
 <div class="duo"><label>Devise<select id="actif" form="f" required></select></label><label>Sens du trade<select id="sens" form="f"><option value="achat">Achat</option><option value="vente">Vente</option></select></label><label>Unité de temps<select id="ut" form="f" required><option value="">Choisir…</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option selected>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label></div>
 <label id="autreL" style="margin-top:14px" hidden>Nom de la devise<input id="autre" form="f" maxlength="30" autocapitalize="characters" placeholder="Par exemple EUR/CHF"></label>
@@ -250,13 +261,16 @@ $('bCmp').onclick=async()=>{
   finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
 };
 function verdict(m,total){
-  const k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t));let c='',h,p;
-  const base=s.n?`${s.g} réussi${s.g>1?'s':''} sur ${s.n} trade${s.n>1?'s':''} semblable${s.n>1?'s':''} en ${$('actif').value} ${$('ut').value} (${s.rate} %)${s.nv?`, résultat cumulé ${money(s.sum)}`:''}.`:'';
-  if(s.n<rules.n){h='Pas assez d’historique';p=(base||(total?`Aucun trade semblable parmi vos ${total} trade${total>1?'s':''} ${$('actif').value} ${$('ut').value} dans ce sens.`:`Aucun trade ${$('actif').value} ${$('ut').value} clôturé dans ce sens à comparer.`))+` Votre règle en demande ${rules.n}. Aucune décision ne peut s’appuyer sur ces données.`}
-  else if(s.rate>=rules.win&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p=base+' Entrée possible selon votre plan, si votre stop et votre risque sont fixés.'}
-  else{c='no';h='À éviter selon vos règles';p=base+(s.rate<rules.win?` Votre seuil est de ${rules.win} %.`:' Ces trades ne vous ont pas rapporté au total.')}
+  const k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t)),ctx=`${$('actif').value} ${$('ut').value} à ${$('sens').value==='achat'?'l’achat':'la vente'}`;let c='',h,p;
+  if(s.n<rules.n){h='Pas assez d’historique';p=s.n?`Il faut au moins ${rules.n} trades semblables clôturés pour décider. Aucune décision ne peut s’appuyer sur ces données.`:total?`Aucun trade semblable parmi vos ${total} trade${total>1?'s':''} ${ctx}.`:`Aucun trade ${ctx} clôturé à comparer.`}
+  else if(s.rate>=rules.win&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p='Entrée possible selon votre plan, si votre stop et votre risque sont fixés.'}
+  else{c='no';h='À éviter selon vos règles';p=s.rate<rules.win?`Le taux de réussite est sous votre seuil de ${rules.win} %.`:'Ces trades ne vous ont pas rapporté au total.'}
   avis={titre:h,n:s.n,taux:s.rate};
-  $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p></div><p class="mute" style="margin-top:8px">Calculé sur vos trades passés. Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>${m.length?'<h3 style="margin-top:20px">Trades les plus proches</h3>':''}${m.slice(0,6).map(x=>`<div class="m">${pic(x.t.photo)}<div><b>${x.s} % · ${esc(x.t.actif)}</b> <span class="${x.t.resu==='gagne'?'win':x.t.resu==='perdu'?'loss':''}">${RES[x.t.resu]||''}${typeof x.t.pnl==='number'?' '+esc(money(x.t.pnl)):''}</span><div class="bar"><i style="width:${x.s}%"></i></div><p>${esc(x.why)}</p><p class="mute">${esc(day(x.t.date))}${x.eye?'':' · comparé d’après la description'}${x.s<rules.sim?' · sous votre seuil, non compté':''}</p>${x.t.com?`<p class="mute">Votre note : ${esc(x.t.com)}</p>`:''}</div></div>`).join('')}`;
+  const tuile=(v,l,d,b)=>`<div><b>${v}</b><span>${l}</span><small><i aria-hidden="true">${b?'✓':'✗'}</i>${d}</small></div>`;
+  const chif=s.n?`<div class="chif">${tuile(s.rate+' %','de réussite',`seuil ${rules.win} %`,s.rate>=rules.win)}${tuile(`${s.g} / ${s.n}`,'réussis',`minimum ${rules.n}`,s.n>=rules.n)}${s.nv?tuile(esc(money(s.sum)),'résultat cumulé',s.sum>0?'positif':'pas positif',s.sum>0):''}</div>`:'';
+  const carte=x=>{const r=x.t.resu,v=x.t.pnl;return `<li class="m${x.s<rules.sim?' hors':''}">${pic(x.t.photo)}<div><div class="mh"><span class="pill${r==='gagne'?' g':r==='perdu'?' p':''}">${RES[r]||''}</span>${typeof v==='number'?`<b class="${v>0?'win':v<0?'loss':''}">${esc(money(v))}</b>`:''}</div><div class="sim"><div class="bar"><i style="width:${x.s}%"></i></div><b>${x.s} %</b></div><p class="mute">${esc(day(x.t.date))} · ${esc(x.t.actif)} · ${x.eye?'vérifié sur image':'d’après la description'}</p>${x.why?`<p>${esc(x.why)}</p>`:''}${x.t.com?`<p class="note">${esc(x.t.com)}</p>`:''}</div></li>`};
+  const pris=k.slice(0,6),hors=m.filter(x=>x.s<rules.sim).slice(0,4);
+  $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p>${chif}</div><p class="mute" style="margin-top:8px">Calculé sur vos trades ${esc(ctx)} passés. Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>${pris.length?`<h3>Trades pris en compte${k.length>pris.length?` (${pris.length} sur ${k.length})`:` (${k.length})`}</h3><ul class="ms">${pris.map(carte).join('')}</ul>`:''}${hors.length?`<details${pris.length?'':' open'}><summary>Moins semblables, non comptés (${hors.length})</summary><p class="mute">Sous votre seuil de ressemblance de ${rules.sim} %.</p><ul class="ms">${hors.map(carte).join('')}</ul></details>`:''}`;
   $('res').hidden=false;
 }
 
