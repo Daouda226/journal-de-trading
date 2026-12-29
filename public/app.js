@@ -2,7 +2,7 @@
 const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const F=['actif','sens','ut','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
 const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trade','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
-let ia=null;
+let ia=null,moi=null;
 let enLigne=false,uid=null,trades=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
 const num=v=>{const n=parseFloat(String(v??'').replace(/[\s\u202f]/g,'').replace(',','.'));return Number.isFinite(n)?n:null};
 const money=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+rules.dev;
@@ -37,7 +37,7 @@ const poser=(i,v)=>{if(i==='date')dater(v);else if(i==='actif')listerDevises(v==
 const finirAutre=()=>{const v=classer($('autre').value);if($('actif').value==='autre'&&v){$('autre').value='';listerDevises(v);gate()}};
 const stats=a=>{const g=a.filter(t=>t.resu==='gagne').length,p=a.filter(t=>t.resu==='perdu').length,v=a.filter(t=>typeof t.pnl==='number');return{g,p,n:g+p,rate:g+p?Math.round(g/(g+p)*100):null,sum:v.reduce((s,t)=>s+t.pnl,0),nv:v.length}};
 
-function tab(n){for(const x of ONGLETS){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if(n==='bilan')drawBilan();if(n==='regl')voirIA()}
+function tab(n){for(const x of ONGLETS){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if(n==='bilan')drawBilan();if(n==='regl'){voirIA();voirMoi();voirComptes()}}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 
 // Photo
@@ -70,7 +70,7 @@ function gate(){
   const has=!!(photo||photoId)&&!!$('actif').value&&$('actif').value!=='autre'&&!!$('ut').value;$('bCmp').disabled=!(has&&enLigne&&loaded&&NOM[ia?.fournisseur])||!!ctl;$('bSave').disabled=!enLigne||!loaded||saving;for(const i of['bRules','bCap','ia-save','ia-test'])$(i).disabled=!enLigne||!loaded;
   if(!ctl&&!avis)$('cmpT').textContent=!enLigne?'Connexion Internet nécessaire pour comparer et enregistrer.':!NOM[ia?.fournisseur]?'Pour comparer, choisissez une IA dans l’onglet Réglages.':!has?(photo||photoId?($('ut').value?'Choisissez la devise pour lancer la comparaison.':'Choisissez l’unité de temps pour lancer la comparaison.'):'Ajoutez une photo, puis choisissez la devise.'):NOM[ia.fournisseur]+' cherche les trades semblables sans connaître leur résultat.';
 }
-const ERR={limite:'La limite d’appels du jour est atteinte. Vous pouvez la changer dans Réglages.',quota:'Quota Gemini atteint. Réessayez dans une minute ; si le message revient, attendez demain ou choisissez un modèle Flash-Lite dans Réglages.',modele:'Ce modèle n’est pas disponible. Testez la clé dans Réglages, puis choisissez-en un autre.',pays:'Google refuse la demande depuis la région du serveur. Réessayez plus tard ou choisissez Claude.',ia_absente:'Choisissez une IA dans Réglages.',cle_absente:'Ajoutez une clé API dans Réglages. Après un changement de mot de passe, il faut la saisir de nouveau.',occupe:'L’IA est très sollicitée. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API est refusée. Vérifiez-la dans Réglages.',photo_absente:'Une ancienne photo est introuvable dans le stockage.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'L’IA n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
+const ERR={limite:'La limite d’appels du jour est atteinte. Vous pouvez la changer dans Réglages.',quota:'Quota Gemini atteint. Réessayez dans une minute ; si le message revient, attendez demain ou choisissez un modèle Flash-Lite dans Réglages.',modele:'Ce modèle n’est pas disponible. Testez la clé dans Réglages, puis choisissez-en un autre.',pays:'Google refuse la demande depuis la région du serveur. Réessayez plus tard ou choisissez Claude.',ia_absente:'Choisissez une IA dans Réglages.',cle_absente:'Ajoutez une clé API dans Réglages.',occupe:'L’IA est très sollicitée. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API est refusée. Vérifiez-la dans Réglages.',photo_absente:'Une ancienne photo est introuvable dans le stockage.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'L’IA n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
 async function describeMissing(signal){
   const a=[];
   for(const t of closed().filter(t=>t.photo&&!t.sig&&t.id!==edit&&t.sens===$('sens').value&&t.actif===$('actif').value&&t.ut===$('ut').value).slice(0,imgMax))a.push([t,t.photo]);
@@ -145,7 +145,7 @@ $('f').onsubmit=async e=>{
     up=null;clearForm();msg.textContent='Trade enregistré.';await charger();
   }catch(x){
     if(up)B.supprimerPhoto(up).catch(()=>{});
-    msg.textContent=x?.code==='verrouille'?'Ce trade est déjà clôturé : il ne peut plus être modifié.':'Le trade n’a pas été enregistré. Vérifiez votre connexion, puis réessayez.';
+    msg.textContent=x?.code==='verrouille'?'Ce trade est déjà clôturé : il ne peut plus être modifié.':x?.code==='photos_jour'?'Vous avez atteint la limite de 100 photos par jour.':'Le trade n’a pas été enregistré. Vérifiez votre connexion, puis réessayez.';
   }finally{saving=false;gate()}
 };
 function load(id){
@@ -272,32 +272,83 @@ function reprendre(){
 
 // Données : serveur Cloudflare, avec une copie locale pour consulter l'historique hors connexion.
 async function charger(){
-  const moi=uid;
+  const avant=uid;
   try{
-    const {trades:t,regles:r,ia:i}=await B.donnees();ia=i;if(moi!==uid)return;trades=t.map(x=>({...x,actif:classer(x.actif)}));if(r)rules={...rules,...r};enLigne=true;loaded=true;say('');
+    const {trades:t,regles:r,ia:i,moi:m}=await B.donnees();if(avant!==uid)return;ia=i;moi=m;uid=m.id;trades=t.map(x=>({...x,actif:classer(x.actif)}));if(r)rules={...rules,...r};enLigne=true;loaded=true;say('');
     try{localStorage.setItem(CLE+uid,JSON.stringify({trades,rules}));localStorage.setItem(CLE+'dernier',uid)}catch{}
   }catch(x){
-    if(moi!==uid)return;if(x?.code==='session')return quitter();enLigne=false;
+    if(avant!==uid)return;if(x?.code==='session')return quitter();enLigne=false;
     if(!loaded)try{const c=JSON.parse(localStorage.getItem(CLE+uid));if(c){trades=c.trades;rules={...rules,...c.rules};loaded=true}}catch{}
     say(loaded?'Serveur injoignable. Vous consultez la dernière copie de vos trades.':'Impossible de charger vos trades. Vérifiez votre connexion Internet.');
   }
-  if(!$('p-regl').contains(document.activeElement)){showRules();voirIA()}draw();
+  if(!$('p-regl').contains(document.activeElement)){showRules();voirIA();voirMoi()}draw();
 }
 function accueil(){
-  $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of ONGLETS)$('p-'+x).hidden=true;$('p-login').hidden=false;say('');
+  $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of ONGLETS)$('p-'+x).hidden=true;$('p-login').hidden=false;say('');modeEntree('entrer');
+  B.etat().then(e=>{$('bMode').hidden=e.installe&&e.inscriptions==='fermees';inscr=e.inscriptions;if(!e.installe)modeEntree('installer')}).catch(x=>{$('inMsg').textContent=ERREUR[x?.code]||''});
 }
 async function ouvrir(id){
   uid=id;$('p-login').hidden=true;$('tete').hidden=$('bOut').hidden=false;$('vide').hidden=true;tab('trade');say('Chargement de votre historique…');await charger();reprendre();
 }
 function quitter(){
   try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=null;$('ia-cle').value='';for(const k in modeles)delete modeles[k];clearForm();draw();accueil();
+  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=true;$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();draw();accueil();
 }
+// Comptes
+const ERREUR={identifiants:'Identifiant ou mot de passe incorrect.',mot_de_passe:'Le mot de passe actuel est incorrect.',essais:'Trop d’essais. Réessayez dans une heure.',configuration:'Le secret CLE_SECRETE manque dans Cloudflare, ou compte moins de 20 caractères.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',identifiant:'L’identifiant doit avoir 3 à 30 caractères : lettres sans accent, chiffres, point, tiret.',identifiant_pris:'Cet identifiant est déjà pris.',recuperation:'Cet identifiant n’est pas administrateur, ou le code est incorrect.',code_invitation:'Code d’invitation incorrect.',code_installation:'Code d’installation incorrect. C’est la valeur de CLE_SECRETE dans Cloudflare.',inscriptions_fermees:'La création de compte est fermée.',session:'Votre session a expiré. Reconnectez-vous.'};
+const MIN=10,souci=(m,m2,nom)=>m.length<MIN?`Le mot de passe doit avoir au moins ${MIN} caractères.`:m.toLowerCase()===nom?'Le mot de passe doit être différent de l’identifiant.':m!==m2?'Les deux mots de passe sont différents.':'';
+let entree='entrer',inscr='code';
+function modeEntree(m){
+  entree=m;const neuf=m!=='entrer',cs=m==='installer'||m==='recuperer';$('inMsg').textContent='';$('mdp').value=$('mdp2').value='';
+  $('inT').textContent=m==='recuperer'?'Mot de passe oublié':m==='installer'?'Créer le compte administrateur':neuf?'Créer un compte':'Connexion';$('bIn').textContent=m==='recuperer'?'Changer le mot de passe':neuf?'Créer le compte':'Se connecter';
+  $('mdp2L').hidden=!neuf;$('mdp').autocomplete=neuf?'new-password':'current-password';
+  $('codeL').hidden=!(cs||neuf&&inscr==='code');$('code').value='';$('code').type=cs?'password':'text';$('codeT').textContent=cs?'Code d’installation (CLE_SECRETE)':'Code d’invitation';
+  $('inAide').hidden=!neuf;$('inAide').textContent=m==='recuperer'?'Utilisateur : demandez un mot de passe provisoire à l’administrateur. Administrateur : choisissez un nouveau mot de passe et saisissez la valeur de CLE_SECRETE.':m==='installer'?'C’est le premier compte de l’application. Il gère les autres utilisateurs.':'Chaque compte a son propre journal. Notez bien votre mot de passe : seul l’administrateur peut le réinitialiser.';
+  $('bMode').textContent=neuf?'J’ai déjà un compte':'Créer un compte';$('bOubli').hidden=neuf;if(m==='installer')$('bMode').hidden=true;else if(neuf)$('bMode').hidden=false;
+}
+$('bMode').onclick=()=>{modeEntree(entree==='entrer'?'creer':'entrer');if(entree==='entrer')$('bMode').hidden=inscr==='fermees'};
+$('bOubli').onclick=()=>modeEntree('recuperer');
 $('login').onsubmit=async e=>{
-  e.preventDefault();$('bIn').disabled=true;$('inMsg').textContent='Connexion…';
-  try{await B.connexion($('mdp').value);$('mdp').value='';$('inMsg').textContent='';await ouvrir('moi')}
-  catch(x){$('inMsg').textContent=({mot_de_passe:'Mot de passe incorrect.',essais:'Trop d’essais. Réessayez dans une heure.',configuration:'Le secret MOT_DE_PASSE manque dans Cloudflare, ou compte moins de 12 caractères.',reseau:'Connexion impossible. Vérifiez votre accès Internet.'})[x?.code]||'Le serveur a rencontré une erreur. Réessayez.'}
+  e.preventDefault();const nom=$('ident').value.trim().toLowerCase(),m=$('mdp').value,neuf=entree!=='entrer',s=neuf&&souci(m,$('mdp2').value,nom);
+  if(s){$('inMsg').textContent=s;return}
+  $('bIn').disabled=true;$('inMsg').textContent=neuf?'Un instant…':'Connexion…';
+  try{const id=entree==='recuperer'?await B.recuperation(nom,m,$('code').value):neuf?await B.inscription(nom,m,$('code').value):await B.connexion(nom,m);$('login').reset();$('inMsg').textContent='';await ouvrir(id)}
+  catch(x){$('inMsg').textContent=ERREUR[x?.code]||'Le serveur a rencontré une erreur. Réessayez.'}
   finally{$('bIn').disabled=false}
+};
+function voirMoi(){if(!moi)return;$('c-nom').textContent=$('c-user').value=moi.identifiant;$('c-prov').hidden=!moi.provisoire;$('c-del').hidden=moi.admin}
+$('c-form').onsubmit=async e=>{
+  e.preventDefault();const n=$('c-new').value,s=souci(n,$('c-new2').value,moi.identifiant);if(s){$('c-msg').textContent=s;return}
+  $('c-save').disabled=true;$('c-msg').textContent='Changement…';
+  try{await B.changerMotDePasse(moi.identifiant,$('c-old').value,n);$('c-form').reset();moi.provisoire=false;voirMoi();$('c-msg').textContent='Mot de passe changé. Vos autres appareils sont déconnectés.'}
+  catch(x){$('c-msg').textContent=ERREUR[x?.code]||'Échec. Réessayez.'}finally{$('c-save').disabled=false}
+};
+const deuxFois=(b,t)=>{if(b.dataset.ok)return true;const a=b.textContent;b.dataset.ok=1;b.textContent=t;b.classList.add('loss');setTimeout(()=>{if(b.isConnected){delete b.dataset.ok;b.textContent=a;b.classList.remove('loss')}},6000);return false};
+$('c-del').onclick=async()=>{
+  if(!$('c-old').value){$('c-msg').textContent='Saisissez d’abord votre mot de passe actuel.';$('c-old').focus();return}
+  if(!deuxFois($('c-del'),'Tout effacer définitivement'))return;$('c-msg').textContent='Suppression…';
+  try{await B.supprimerMonCompte(moi.identifiant,$('c-old').value);quitter();$('inMsg').textContent='Votre compte et votre journal sont supprimés.'}catch(x){$('c-msg').textContent=ERREUR[x?.code]||'Échec. Réessayez.'}
+};
+// Administration
+let comptes=[];
+function voirInscriptions(r){$('a-mode').value=r.mode;$('a-code').textContent=r.code;$('a-codeB').hidden=r.mode!=='code'}
+async function voirComptes(){
+  $('a-bloc').hidden=!moi?.admin;if(!moi?.admin||!enLigne)return;
+  try{const r=await B.comptes();comptes=r.comptes;voirInscriptions(r.inscriptions);
+    $('a-liste').innerHTML=comptes.map(c=>`<li><span><b>${esc(c.identifiant)}</b>${c.admin?' (administrateur)':''}<br><span class="mute">Créé le ${esc(new Date(c.cree).toLocaleDateString('fr-FR'))} · ${c.trades} trade${c.trades>1?'s':''}</span></span>${c.admin?'':`<span class="row" style="margin:0"><button data-reinit="${esc(c.id)}">Réinitialiser le mot de passe</button><button data-suppr="${esc(c.id)}">Supprimer</button></span>`}</li>`).join('')}
+  catch{$('a-msg').textContent='Impossible de charger les comptes.'}
+}
+const regler=async(mode,neuf)=>{try{voirInscriptions(await B.inscriptions(mode,neuf));$('a-msg').textContent='Enregistré.'}catch{$('a-msg').textContent='Échec. Réessayez.'}};
+$('a-mode').onchange=()=>regler($('a-mode').value,false);$('a-renouv').onclick=()=>regler('code',true);
+$('a-liste').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;const c=comptes.find(c=>c.id===(b.dataset.reinit||b.dataset.suppr));if(!c)return;
+  if(b.dataset.reinit){
+    if(!deuxFois(b,'Confirmer'))return;const l='abcdefghjkmnpqrstuvwxyz23456789ABC',o=crypto.getRandomValues(new Uint8Array(15)),p=[...o].map(x=>l[x&31]).join('').replace(/(.{5})(?=.)/g,'$1-');b.disabled=true;
+    try{await B.reinitialiser(c.id,c.identifiant,p);$('a-msg').textContent=`Mot de passe provisoire de ${c.identifiant} : ${p} . Transmettez-le de façon privée, il ne sera plus affiché.`}catch{$('a-msg').textContent='Échec. Réessayez.'}b.disabled=false
+  }else{
+    if(!deuxFois(b,'Effacer son journal'))return;b.disabled=true;$('a-msg').textContent='Suppression…';
+    try{await B.supprimerCompte(c.id);$('a-msg').textContent=`Le compte ${c.identifiant} est supprimé.`;await voirComptes()}catch{$('a-msg').textContent='Échec. Réessayez.';b.disabled=false}
+  }
 };
 $('bOut').onclick=async()=>{await B.deconnexion().catch(()=>{});quitter()};
 addEventListener('online',()=>uid&&charger());
@@ -307,6 +358,6 @@ $('bInst').onclick=async()=>{$('bInst').hidden=true;await inst?.prompt()};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 showRules();dater();gate();
 (async()=>{
-  try{localStorage.getItem(CLE+'dernier')?await ouvrir('moi'):await B.donnees().then(()=>ouvrir('moi'))}catch{accueil()}
+  try{const d=localStorage.getItem(CLE+'dernier');await ouvrir(d||(await B.donnees()).moi.id)}catch{accueil()}
 })();
 }

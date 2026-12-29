@@ -10,8 +10,24 @@ window.Backend = (() => {
     if (!r.ok || !j) throw { code: j?.erreur || 'inconnu' };
     return j;
   }
+  // Le mot de passe reste dans le navigateur : seule cette preuve, très coûteuse à deviner, est envoyée.
+  async function preuve(identifiant, mdp) {
+    const e = new TextEncoder(), k = await crypto.subtle.importKey('raw', e.encode(mdp.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+    const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 600000, salt: e.encode('journal-de-trading:' + identifiant.trim().toLowerCase()) }, k, 256);
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  const effacer = async (chemin, corps) => { while (!(await appel('DELETE', chemin, corps)).fini); };
   return {
-    connexion: motDePasse => appel('POST', 'connexion', { motDePasse }),
+    etat: () => appel('GET', 'etat'),
+    connexion: async (identifiant, mdp) => (await appel('POST', 'connexion', { identifiant, preuve: await preuve(identifiant, mdp) })).id,
+    inscription: async (identifiant, mdp, code) => (await appel('POST', 'inscription', { identifiant, preuve: await preuve(identifiant, mdp), code })).id,
+    recuperation: async (identifiant, mdp, code) => (await appel('POST', 'recuperation', { identifiant, preuve: await preuve(identifiant, mdp), code })).id,
+    changerMotDePasse: async (identifiant, ancien, nouveau) => appel('PUT', 'moi', { actuelle: await preuve(identifiant, ancien), preuve: await preuve(identifiant, nouveau) }),
+    supprimerMonCompte: async (identifiant, mdp) => effacer('moi', { actuelle: await preuve(identifiant, mdp) }),
+    comptes: () => appel('GET', 'comptes'),
+    inscriptions: (mode, renouveler) => appel('PUT', 'inscriptions', { mode, renouveler }),
+    reinitialiser: async (id, identifiant, mdp) => appel('PUT', 'comptes/' + id, { preuve: await preuve(identifiant, mdp) }),
+    supprimerCompte: id => effacer('comptes/' + id),
     deconnexion: () => appel('POST', 'deconnexion'),
     donnees: () => appel('GET', 'donnees'),
     enregistrer: (id, t) => appel('PUT', 'trades/' + (id || crypto.randomUUID()), t),

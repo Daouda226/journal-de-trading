@@ -65,10 +65,14 @@ textarea{min-height:90px;resize:vertical}
 .bar{height:8px;background:var(--soft);border-radius:4px;margin-block:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--link)}
 </style>
 <main class="w">
-<section id="p-login" hidden><h2>Connexion</h2><form id="login" style="grid-template-columns:minmax(0,380px);margin-top:18px">
-<input type="text" name="username" autocomplete="username" value="journal" hidden>
+<section id="p-login" hidden><h2 id="inT">Connexion</h2><p class="mute" id="inAide" style="max-width:52ch;margin-top:6px" hidden></p>
+<form id="login" style="grid-template-columns:minmax(0,380px);margin-top:18px">
+<label>Identifiant<input id="ident" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required></label>
 <label>Mot de passe<input id="mdp" type="password" autocomplete="current-password" required></label>
-<div><button class="main" id="bIn">Se connecter</button></div><p class="mute" id="inMsg" role="status"></p></form></section>
+<label id="mdp2L" hidden>Confirmer le mot de passe<input id="mdp2" type="password" autocomplete="new-password"></label>
+<label id="codeL" hidden><span id="codeT">Code d’invitation</span><input id="code" autocomplete="off" spellcheck="false"></label>
+<div><button class="main" id="bIn">Se connecter</button></div><p class="mute" id="inMsg" role="status"></p>
+<div class="row" style="margin:0"><button type="button" id="bMode" hidden>Créer un compte</button><button type="button" id="bOubli">Mot de passe oublié ?</button></div></form></section>
 <section id="p-trade" hidden><h2 id="fT">Nouveau trade</h2>
 <div class="two"><div>
 <div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
@@ -133,6 +137,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 .ia{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
 @media(max-width:560px){.ia{grid-template-columns:minmax(0,1fr)}}
 .ia a,#ia-aide a{color:var(--link)}
+#a-liste{list-style:none;margin:16px 0 0;padding:0}#a-liste li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-block:10px;border-top:1px solid var(--line)}
 </style>
 <section id="p-regl" hidden><h2>Réglages</h2>
 <div class="rules" style="margin-top:18px"><h3>Intelligence artificielle</h3><p class="mute">Elle repère les graphiques semblables. La décision reste calculée avec vos résultats et vos règles.</p>
@@ -149,7 +154,19 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <p class="mute" id="ia-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Vos règles de décision</h3><p class="mute">L’application applique ces seuils à vos propres trades semblables. Elle ne prédit pas le marché.</p>
 <div><label>Similitude minimale (%)<input id="r-sim" type="number" min="30" max="95"></label><label>Trades semblables requis<input id="r-n" type="number" min="1" max="100"></label><label>Taux de réussite requis (%)<input id="r-win" type="number" min="1" max="100"></label><label>Monnaie du compte<input id="r-dev" maxlength="6"></label></div>
-<button id="bRules" disabled>Enregistrer les règles</button> <span class="mute" id="rMsg" role="status"></span></div></section>
+<button id="bRules" disabled>Enregistrer les règles</button> <span class="mute" id="rMsg" role="status"></span></div>
+<div class="rules" id="c-moi"><h3>Mon compte</h3><p class="mute">Connecté : <b id="c-nom"></b></p>
+<p id="c-prov" class="loss" style="margin-top:8px" hidden>Votre mot de passe est provisoire. Changez-le maintenant.</p>
+<form id="c-form" style="margin-top:14px"><input name="username" autocomplete="username" id="c-user" hidden>
+<label class="full">Mot de passe actuel<input id="c-old" type="password" autocomplete="current-password" required></label>
+<label>Nouveau mot de passe<input id="c-new" type="password" autocomplete="new-password"></label>
+<label>Confirmer<input id="c-new2" type="password" autocomplete="new-password"></label>
+<section class="row full" style="padding-block:0;margin:0"><button class="main" id="c-save">Changer le mot de passe</button><button type="button" id="c-del">Supprimer mon compte</button></section></form>
+<p class="mute" id="c-msg" role="status" style="margin-top:8px"></p></div>
+<div class="rules" id="a-bloc" hidden><h3>Utilisateurs</h3><p class="mute">Vous gérez les comptes, sans voir leurs trades ni leurs photos dans l’application.</p>
+<label style="margin-top:14px;max-width:380px">Création de compte<select id="a-mode"><option value="code">Avec un code d’invitation</option><option value="ouvertes">Ouverte à tous</option><option value="fermees">Fermée</option></select></label>
+<section class="row" id="a-codeB" style="padding-block:0;align-items:center"><span>Code : <b id="a-code"></b></span><button id="a-renouv">Nouveau code</button></section>
+<ul id="a-liste"></ul><p id="a-msg" role="status" style="margin-top:8px;overflow-wrap:anywhere"></p></div></section>
 </main>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 

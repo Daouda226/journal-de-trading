@@ -8,9 +8,9 @@ export function environnement(extra = {}) {
   };
   const kv = new Map();
   return {
-    MOT_DE_PASSE: 'mot-de-passe-de-test', _kv: kv, _db: db,
+    CLE_SECRETE: 'cle-secrete-de-test-0123456789', _kv: kv, _db: db,
     BASE: { prepare: s => prep(s), batch: async l => l.map(x => ({ results: x._all() })) },
-    PHOTOS: { put: async (k, v) => { kv.set(k, new Uint8Array(v)) }, delete: async k => { kv.delete(k) }, get: async (k, type) => !kv.has(k) ? null : type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer },
+    PHOTOS: { list: async ({ prefix, limit }) => { const k = [...kv.keys()].filter(x => x.startsWith(prefix)); return { keys: k.slice(0, limit).map(name => ({ name })), list_complete: k.length <= limit } }, put: async (k, v) => { kv.set(k, new Uint8Array(v)) }, delete: async k => { kv.delete(k) }, get: async (k, type) => !kv.has(k) ? null : type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer },
     ...extra,
   };
 }

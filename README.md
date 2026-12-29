@@ -1,6 +1,6 @@
 # Journal de trading
 
-Application pour enregistrer ses trades avec la photo du graphique, puis comparer un nouveau graphique aux anciens. Site web et application Android (APK), avec les mêmes données.
+Application pour enregistrer ses trades avec la photo du graphique, puis comparer un nouveau graphique aux anciens. Site web et application Android (APK), avec les mêmes données. Chaque utilisateur a son compte et son propre journal.
 
 | Partie | Service |
 | --- | --- |
@@ -18,12 +18,20 @@ Les noms des menus ci-dessous peuvent changer légèrement.
 2. Créez un compte gratuit sur https://dash.cloudflare.com. Restez sur l'offre gratuite : aucune carte n'est nécessaire.
 3. Ouvrez **Workers & Pages**, créez une application à partir de votre dépôt GitHub et gardez le nom `journal-de-trading`. Commande de build : vide. Commande de déploiement : `npx wrangler deploy`.
 4. Déployez. La base D1 et l'espace KV des photos sont créés automatiquement.
-5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez `MOT_DE_PASSE` de type **Secret** : votre mot de passe pour ouvrir l'application, 12 caractères minimum.
-6. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`, et connectez-vous.
+5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez `CLE_SECRETE` de type **Secret** : une longue suite aléatoire d'au moins 20 caractères. Pour en créer une sur Mac et la copier : `openssl rand -hex 24 | tr -d '\n' | pbcopy`. **Gardez-la dans un endroit sûr et ne la changez jamais** : tous les mots de passe et clés API en dépendent.
+6. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`. Créez le compte administrateur avec `CLE_SECRETE` comme code d'installation.
 
 Si le déploiement ne crée pas la base ou l'espace KV, créez-les dans le tableau de bord. Dans `wrangler.jsonc`, ajoutez `"database_id"` à côté de `"database_name"` et `"id"` à côté de `"binding": "PHOTOS"`, puis redéployez.
 
-## 2. Choisir l'IA
+## 2. Comptes
+
+- Dans **Réglages > Utilisateurs**, l'administrateur choisit qui peut s'inscrire : avec un code d'invitation (par défaut), tout le monde, ou personne.
+- Chaque compte a ses trades, ses photos, son capital, ses règles et sa propre clé d'IA. L'administrateur ne voit pas le journal des autres dans l'application.
+- Il n'y a pas d'envoi d'e-mail. Un utilisateur qui oublie son mot de passe demande un mot de passe provisoire à l'administrateur. L'administrateur récupère le sien avec **Mot de passe oublié ?** et `CLE_SECRETE`.
+- Supprimer un compte efface aussi son journal et ses photos.
+- Le propriétaire du compte Cloudflare peut techniquement lire la base et les photos. Prévenez vos utilisateurs.
+
+## 3. Choisir l'IA
 
 Tout se règle dans l'application, onglet **Réglages** :
 
@@ -33,7 +41,7 @@ Tout se règle dans l'application, onglet **Réglages** :
 
 Vous pouvez y changer aussi la limite d'appels par jour et vos règles de décision. Avec l'offre gratuite de Gemini, Google peut utiliser vos images pour améliorer ses produits : masquez vos informations personnelles.
 
-## 3. Fabriquer l'APK
+## 4. Fabriquer l'APK
 
 À faire une seule fois, sur votre Mac, dans le dossier du projet :
 
@@ -55,15 +63,16 @@ L'APK affiche le site en plein écran avec le moteur de Chrome, qui doit être i
 
 ## Limites gratuites
 
-Photos : 1 Go au total et 1 000 enregistrements par jour. Si une limite est atteinte, l'enregistrement échoue, rien n'est facturé.
+Photos : 1 Go et 1 000 enregistrements par jour, **partagés entre tous les utilisateurs**. L'application limite chacun à 100 photos par jour. Si une limite est atteinte, l'enregistrement échoue, rien n'est facturé.
 
 ## Sécurité
 
 - Ne mettez aucun mot de passe ni clé dans le dépôt.
 - Les photos ne sont lisibles qu'une fois connecté.
+- Les mots de passe ne quittent pas le navigateur : le serveur ne reçoit qu'une preuve dérivée et n'en garde qu'une empreinte.
 - Les clés API sont chiffrées dans la base et ne sont jamais renvoyées au navigateur.
-- Changer `MOT_DE_PASSE` déconnecte tous les appareils et oblige à saisir de nouveau les clés API.
-- Dix essais de mot de passe par heure au maximum pour une même connexion Internet.
+- Changer son mot de passe déconnecte ses autres appareils.
+- Dix essais ratés par heure au maximum pour un compte depuis une même connexion Internet.
 
 ## Trades définitifs
 

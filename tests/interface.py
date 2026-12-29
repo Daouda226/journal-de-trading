@@ -22,7 +22,9 @@ with sync_playwright() as p:
         try:
             c = nav.new_context(viewport={'width': w, 'height': 850}, color_scheme=theme); c.route('**/fonts.*/**', lambda r: r.abort()); g = c.new_page()
             g.on('pageerror', lambda e: erreurs.append(str(e))); g.on('console', lambda m: erreurs.append(m.text) if 'Content Security Policy' in m.text else None)
-            g.goto(U); g.fill('#mdp', 'faux'); g.click('#bIn'); attendre(g, "inMsg.textContent.includes('incorrect')")
+            g.goto(U); attendre(g, "inT.textContent.includes('administrateur')"); g.fill('#ident', 'daouda'); g.fill('#mdp', 'court'); g.fill('#mdp2', 'court'); g.fill('#code', 'cle-secrete-de-test-0123456789'); g.click('#bIn'); assert '10 caractères' in g.inner_text('#inMsg')
+            g.fill('#mdp', 'mot-de-passe-de-test'); g.fill('#mdp2', 'mot-de-passe-de-test'); g.click('#bIn'); attendre(g, "k1.textContent==='0'&&!tete.hidden"); etat('?exemples=daouda'); g.click('#bOut'); g.wait_for_selector('#login')
+            g.fill('#ident', 'daouda'); g.fill('#mdp', 'faux'); g.click('#bIn'); attendre(g, "inMsg.textContent.includes('incorrect')")
             g.fill('#mdp', 'mot-de-passe-de-test'); g.click('#bIn'); attendre(g, "k1.textContent==='9'")
             assert 'Réglages' in g.inner_text('#cmpT'); g.click('#t-regl'); assert g.is_hidden('#ia-detail'); g.check('#ia-gemini')
             g.fill('#ia-cle', 'AIza-mauvaise-cle-000000000'); g.click('#ia-save'); attendre(g, "document.getElementById('ia-msg').textContent.includes('refusée')")
@@ -65,6 +67,16 @@ with sync_playwright() as p:
             g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='10'"); assert g.is_disabled('#bSave')
             etat('?panne=0'); g.reload(); attendre(g, "note.hidden&&k1.textContent==='10'"); g.click('#bOut'); g.wait_for_selector('#login')
             assert not g.evaluate("Object.keys(localStorage).some(k=>k.startsWith('journal:'))"); g.reload(); g.wait_for_selector('#login'); g.screenshot(path=str(SORTIE / f'{nom}2.png'))
+            g.click('#bOubli'); assert g.is_visible('#code') and 'oublié' in g.inner_text('#inT'); g.click('#bMode'); assert g.inner_text('#inT') == 'Connexion' and g.is_hidden('#code') and g.is_visible('#bOubli')
+            # Deuxième utilisateur : journal vide, puis administration
+            def entrer(nom, mdp): g.fill('#ident', nom); g.fill('#mdp', mdp); g.click('#bIn'); attendre(g, "!tete.hidden&&note.hidden")
+            entrer('daouda', 'mot-de-passe-de-test'); g.click('#t-regl'); attendre(g, "document.getElementById('a-code').textContent.length===8"); code = g.inner_text('#a-code'); g.click('#bOut'); g.wait_for_selector('#login')
+            attendre(g, "!bMode.hidden"); g.click('#bMode'); g.fill('#ident', 'awa'); g.fill('#mdp', 'awa-mot-de-passe'); g.fill('#mdp2', 'awa-mot-de-passe'); g.fill('#code', 'FAUX'); g.click('#bIn'); attendre(g, "inMsg.textContent.includes('invitation incorrect')"); g.screenshot(path=str(SORTIE / f'{nom}6.png'))
+            g.fill('#code', code); g.click('#bIn'); attendre(g, "!tete.hidden&&note.hidden"); assert g.inner_text('#k1') == '0'; g.click('#t-histo'); assert 'vide' in g.inner_text('#list'); g.click('#t-regl'); assert g.is_hidden('#a-bloc') and g.is_visible('#c-del') and g.is_checked('#ia-aucune')
+            g.click('#bOut'); g.wait_for_selector('#login'); entrer('daouda', 'mot-de-passe-de-test'); assert g.inner_text('#k1') == '10'; g.click('#t-regl'); attendre(g, "document.querySelectorAll('#a-liste li').length===2"); assert g.is_hidden('#c-del')
+            g.click('[data-reinit]'); g.click('[data-reinit]'); attendre(g, "document.getElementById('a-msg').textContent.includes('provisoire de awa')"); prov = g.inner_text('#a-msg').split(' : ')[1].split(' ')[0]; assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'comptes : la page déborde'; g.screenshot(path=str(SORTIE / f'{nom}7.png'), full_page=True)
+            g.click('#bOut'); g.wait_for_selector('#login'); entrer('awa', prov); g.click('#t-regl'); assert g.is_visible('#c-prov'); g.fill('#c-old', prov); g.fill('#c-new', 'nouveau-mot-de-passe'); g.fill('#c-new2', 'nouveau-mot-de-passe'); g.click('#c-save'); attendre(g, "document.getElementById('c-msg').textContent.includes('changé')"); assert g.is_hidden('#c-prov')
+            g.click('#bOut'); g.wait_for_selector('#login'); entrer('daouda', 'mot-de-passe-de-test'); g.click('#t-regl'); attendre(g, "document.querySelectorAll('#a-liste li').length===2"); g.click('[data-suppr]'); g.click('[data-suppr]'); attendre(g, "document.querySelectorAll('#a-liste li').length===1"); assert len(etat()['trades']) == 10
         finally: s.terminate(); s.wait()
     nav.close()
 assert not erreurs, erreurs
