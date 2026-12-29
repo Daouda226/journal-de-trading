@@ -69,12 +69,12 @@ with sync_playwright() as p:
             g.fill('#capital', 'abc'); g.click('#bCap'); assert 'positif' in g.inner_text('#capP')
             g.fill('#capital', '1 000'); g.click('#bCap'); attendre(g, "capA.textContent!=='–'"); assert N(g.inner_text('#capA')) == fr(1000 + net)[1:] and fr(net) in N(g.inner_text('#capP')), g.inner_text('#cap')
             g.click('[data-per=tout]'); assert 'Entrée après confirmation' not in g.inner_text('#p-bilan'); tot = [N(x) for x in g.locator('.gp.tot').all_inner_texts()]; assert fr(sum(x for _, x in T if x > 0)) in tot[0] and fr(sum(x for _, x in T if x < 0)) in tot[1], tot
-            g.click('[data-per=mois]'); g.click('[data-va="1"]'); assert 'novembre' in g.inner_text('.nav').lower() or A.month != 12; g.click('[data-va="-1"]'); assert g.is_disabled('[data-va="-1"]')
+            g.click('[data-per=mois]'); g.click('[data-va="1"]'); assert 'novembre' in g.inner_text('.nav:has([data-va])').lower() or A.month != 12; g.click('[data-va="-1"]'); assert g.is_disabled('[data-va="-1"]')
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'bilan : la page déborde'; g.screenshot(path=str(SORTIE / f'{nom}5.png'), full_page=True)
             g.reload(); attendre(g, "k1.textContent==='10'"); g.click('#t-bilan'); assert g.input_value('#capital') == '1000'
             g.click('#t-regl'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'la page déborde'
-            g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='10'"); assert g.is_disabled('#bSave')
+            g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='10'"); assert g.is_enabled('#bSave') and g.is_disabled('#bCmp')
             etat('?panne=0'); g.reload(); attendre(g, "note.hidden&&k1.textContent==='10'"); g.click('#bOut'); g.wait_for_selector('#login')
             assert not g.evaluate("Object.keys(localStorage).some(k=>k.startsWith('journal:'))"); g.reload(); g.wait_for_selector('#login'); g.screenshot(path=str(SORTIE / f'{nom}2.png'))
             g.click('#bOubli'); assert g.is_visible('#code') and 'oublié' in g.inner_text('#inT'); g.click('#bMode'); assert g.inner_text('#inT') == 'Connexion' and g.is_hidden('#code') and g.is_visible('#bOubli')

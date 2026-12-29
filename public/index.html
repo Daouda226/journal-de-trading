@@ -56,6 +56,11 @@ form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-c
 form .full{grid-column:1/-1}label{display:block;font-size:14px;font-weight:600}
 input,select,textarea{width:100%;min-height:44px;margin-top:4px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px;font-weight:400}
 textarea{min-height:90px;resize:vertical}
+fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;padding:0;margin-bottom:6px}
+.puces>div{display:flex;flex-wrap:wrap;gap:8px}.puces label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;font-weight:400;cursor:pointer;overflow-wrap:anywhere}
+.puces label:has(:checked){border-color:var(--link);background:var(--soft)}.puces input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--link)}
+#conds>div{display:grid}#cloture>label{margin-bottom:14px}#prev2{display:block;width:100%;max-height:260px;object-fit:contain;background:var(--soft);border-radius:6px;margin-top:6px}
+#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b{display:block;font-size:19px}
 #res{margin-top:22px}
 #verdict{padding:18px;border-radius:8px;color:#fff;background:#55534d}
 #verdict.ok{background:#08704f}#verdict.no{background:#a92716}
@@ -77,7 +82,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <label id="codeL" hidden><span id="codeT">Code d’invitation</span><input id="code" autocomplete="off" spellcheck="false"></label>
 <div><button class="main" id="bIn">Se connecter</button></div><p class="mute" id="inMsg" role="status"></p>
 <div class="row" style="margin:0"><button type="button" id="bMode" hidden>Créer un compte</button><button type="button" id="bOubli">Mot de passe oublié ?</button></div></form></section>
-<section id="p-trade" hidden><h2 id="fT">Nouveau trade</h2>
+<section id="p-trade" hidden><div id="alerte" role="status" hidden></div><h2 id="fT">Nouveau trade</h2>
 <div class="two"><div>
 <div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.<br>JPG, PNG, WebP, GIF, BMP, AVIF ou SVG, réduite à 1 Mo.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
 <div class="row"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
@@ -88,9 +93,16 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <p class="mute" id="cmpT" role="status" style="margin-top:8px">Ajoutez une photo pour lancer la comparaison.</p>
 <div id="res" hidden></div></div>
 <form id="f" autocomplete="off">
+<fieldset class="full puces" id="conds" hidden><legend>À vérifier avant d’entrer</legend><div></div></fieldset>
 <label class="full">Date<input id="date" type="date" required></label>
 <label>Résultat<select id="resu"><option value="ouvert">En cours</option><option value="gagne">Réussi</option><option value="perdu">Perdant</option><option value="neutre">Neutre</option></select></label>
 <label>Gain ou perte<input id="pnl" inputmode="decimal" placeholder="Montant"></label>
+<div class="full" id="cloture" hidden>
+<label id="finL" hidden>Date de clôture<input id="fin" type="date"></label>
+<fieldset class="puces" id="errs"><legend>Erreurs commises (facultatif)</legend><div></div></fieldset>
+<p style="font-size:14px;font-weight:600;margin-top:14px">Photo de sortie (facultatif)</p><img id="prev2" alt="Graphique à la sortie" hidden>
+<div class="row" style="margin-top:6px"><button type="button" id="bCam2">Prendre une photo</button><button type="button" id="bPick2">Choisir une image</button><button type="button" id="bClr2" hidden>Retirer</button></div>
+<input id="cam2" type="file" accept="image/*" capture="environment" hidden><input id="pick2" type="file" accept="image/*" hidden></div>
 <label class="full">Commentaires<textarea id="com" placeholder="Raison de l’entrée, émotions, erreurs, leçon…"></textarea></label>
 <div class="full row" style="margin:0"><button class="main" id="bSave" disabled>Enregistrer le trade</button><button type="button" id="bCancel" hidden>Annuler la modification</button></div>
 <p class="full mute" id="fMsg" role="status"></p>
@@ -103,6 +115,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 .t .amt{font-size:22px;font-weight:600;text-align:end}.t p{overflow-wrap:anywhere}
 .t .row button{min-height:44px;padding:6px 12px}
 @media(max-width:560px){.t{grid-template-columns:84px minmax(0,1fr)}.t .amt{grid-column:2;text-align:start}}
+.t .ph{display:grid;gap:6px;align-content:start}.t figure{margin:0}.t figcaption{font-size:13px;color:var(--mute)}
 .empty{background:var(--soft);border-radius:8px;padding:36px 22px;margin-top:18px}
 </style>
 <section id="p-histo" hidden><h2>Historique</h2>
@@ -120,14 +133,25 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 .nav{display:flex;align-items:center;gap:10px;margin-top:12px}.nav b{flex:1;text-align:center}
 .gp{display:flex;justify-content:space-between;gap:12px;padding-block:9px;border-bottom:1px solid var(--line)}.gp b{white-space:nowrap}
 .gp.tot{border-bottom:3px solid currentColor;font-size:20px;font-weight:600}
-#curve{width:100%;height:260px;display:block;margin-top:10px}
+#curve{width:100%;height:260px;display:block;touch-action:pan-y}
+#courbe{position:relative;margin-top:10px}#bulle{position:absolute;top:0;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:14px;pointer-events:none;white-space:nowrap}#bulle b{display:block;font-size:17px}
+#bil h3.gros{font-size:20px;margin-top:38px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:12px}.cal>span{font-size:13px;color:var(--mute);text-align:center}
+.cal button,.cal i{display:block;min-height:58px;padding:5px 2px;border:1px solid var(--line);border-radius:6px;font-size:13px;font-style:normal;font-weight:400;line-height:1.3;text-align:center}
+.cal i{color:var(--mute)}.cal i.auj,.cal button.auj{outline:2px solid var(--link);outline-offset:-2px}.cal b{display:block;font-size:14px;white-space:nowrap}
+.cal .g{background:light-dark(#dcf1e8,#123d2f);border-color:transparent}.cal .p{background:light-dark(#fbe3df,#54211a);border-color:transparent}.cal [aria-pressed=true]{border:2px solid var(--ink)}
+.chif{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,30%),1fr));gap:12px;margin-top:12px}.chif div{border:1px solid var(--line);border-radius:8px;padding:14px}.chif b{display:block;font-size:22px;line-height:1.2;font-weight:600}
+#cap details{grid-column:1/-1}#cap summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}#cap #fMv{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:end}
+#cap .gp b{display:inline;font-size:17px}#cap summary::before{content:'▸';margin-right:8px}#cap [open] summary::before{content:'▾'}
+.gp button{min-height:44px;padding:4px 12px}
 .rules{background:var(--soft);border-radius:8px;padding:20px;margin-top:32px}
 .rules div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-block:14px;align-items:end}
 @media(max-width:760px){.rules div{grid-template-columns:repeat(2,minmax(0,1fr))}}
 dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog img{display:block;max-width:96vw;max-height:84vh}dialog button{margin:8px}dialog::backdrop{background:#000c}
 </style>
 <section id="p-bilan" hidden><h2>Bilan</h2>
-<div id="cap"><form id="fCap"><label>Capital de départ<input id="capital" inputmode="decimal" placeholder="Montant"></label><button id="bCap" disabled>Enregistrer</button></form><div><span class="mute">Capital actuel</span><b id="capA">–</b><span id="capP" role="status"></span></div></div>
+<div id="cap"><form id="fCap"><label>Capital de départ<input id="capital" inputmode="decimal" placeholder="Montant"></label><button id="bCap" disabled>Enregistrer</button></form><div><span class="mute">Capital actuel</span><b id="capA">–</b><span id="capP" role="status"></span></div>
+<details id="mv"><summary>Dépôts et retraits</summary><form id="fMv"><label>Type<select id="mvT"><option value="1">Dépôt</option><option value="-1">Retrait</option></select></label><label>Montant<input id="mvM" inputmode="decimal" placeholder="Montant"></label><label>Date<input id="mvD" type="date" required></label><button id="bMv" disabled>Ajouter</button></form><p class="mute" id="mvMsg" role="status" style="margin-top:8px"></p><div id="mvL"></div></details></div>
 <div id="bil"></div>
 </section>
 
@@ -159,6 +183,13 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <div class="rules"><h3>Vos règles de décision</h3><p class="mute">L’application applique ces seuils à vos propres trades semblables. Elle ne prédit pas le marché.</p>
 <div><label>Similitude minimale (%)<input id="r-sim" type="number" min="30" max="95"></label><label>Trades semblables requis<input id="r-n" type="number" min="1" max="100"></label><label>Taux de réussite requis (%)<input id="r-win" type="number" min="1" max="100"></label><label>Monnaie du compte<input id="r-dev" maxlength="6"></label></div>
 <button id="bRules" disabled>Enregistrer les règles</button> <span class="mute" id="rMsg" role="status"></span></div>
+<div class="rules"><h3>Discipline</h3><p class="mute">Laissez vide ce que vous n’utilisez pas.</p>
+<style>@media(max-width:560px){#d-form label:has(textarea){grid-column:1/-1}}</style><form id="d-form" style="margin-top:14px"><label>Perte maximale par jour<input id="d-jour" inputmode="decimal" placeholder="Montant"></label><label>Perte maximale par semaine<input id="d-sem" inputmode="decimal" placeholder="Montant"></label>
+<label>Conditions avant d’entrer, une par ligne (10 au plus)<textarea id="d-cond" rows="6" placeholder="Je suis dans le sens de la tendance&#10;Mon stop est placé&#10;Je risque 1 % au maximum"></textarea></label>
+<label>Erreurs à suivre, une par ligne (15 au plus)<textarea id="d-err" rows="6"></textarea></label>
+<section class="row full" style="padding-block:0;margin:0;align-items:center"><button class="main" id="d-ok" disabled>Enregistrer</button><span class="mute" id="d-msg" role="status"></span></section></form></div>
+<div class="rules"><h3>Sauvegarde complète</h3><p class="mute">Un fichier zip avec vos trades, vos photos et une page à ouvrir dans un navigateur. Gardez l’application ouverte jusqu’à la fin.</p>
+<section class="row" style="padding-block:0;align-items:end"><label style="width:180px">Période<select id="z-an"></select></label><button id="z-ok">Télécharger</button><button id="z-stop" hidden>Arrêter</button></section><p class="mute" id="z-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules" id="c-moi"><h3>Mon compte</h3><p class="mute">Connecté : <b id="c-nom"></b> · <span id="c-esp"></span></p>
 <p id="c-prov" class="loss" style="margin-top:8px" hidden>Votre mot de passe est provisoire. Changez-le maintenant.</p>
 <form id="c-form" style="margin-top:14px"><input name="username" autocomplete="username" id="c-user" hidden>
@@ -181,5 +212,6 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
 <script src="backend.js"></script>
+<script src="fichiers.js"></script>
 <script src="app.js"></script>
 </body></html>

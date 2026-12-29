@@ -1,10 +1,10 @@
 // Tous les échanges avec le serveur Cloudflare.
 window.Backend = (() => {
-  async function appel(methode, chemin, corps, options = {}) {
+  async function appel(methode, chemin, corps, { compte, ...options } = {}) {
     let r;
     const brut = corps instanceof Blob || corps instanceof FormData;
     try {
-      r = await fetch('/api/' + chemin, { method: methode, credentials: 'same-origin', body: corps === undefined || brut ? corps : JSON.stringify(corps), headers: corps === undefined || brut ? {} : { 'Content-Type': 'application/json' }, ...options });
+      r = await fetch('/api/' + chemin, { method: methode, credentials: 'same-origin', body: corps === undefined || brut ? corps : JSON.stringify(corps), headers: { ...(corps === undefined || brut ? {} : { 'Content-Type': 'application/json' }), ...(compte ? { 'X-Compte': compte } : {}) }, ...options });
     } catch (e) { throw { code: e?.name === 'AbortError' ? 'arret' : 'reseau' } }
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) throw { code: j?.erreur || 'inconnu' };
@@ -30,7 +30,7 @@ window.Backend = (() => {
     supprimerCompte: id => effacer('comptes/' + id),
     deconnexion: () => appel('POST', 'deconnexion'),
     donnees: () => appel('GET', 'donnees'),
-    enregistrer: (id, t) => appel('PUT', 'trades/' + (id || crypto.randomUUID()), t),
+    enregistrer: (id, t, compte) => appel('PUT', 'trades/' + id, t, { compte }),
     signer: (id, sig) => appel('PATCH', 'trades/' + id, { sig }),
     supprimer: id => appel('DELETE', 'trades/' + id),
     enregistrerRegles: r => appel('PUT', 'regles', r),
@@ -39,7 +39,10 @@ window.Backend = (() => {
     supprimerCle: f => appel('DELETE', 'ia/' + f),
     lien: id => '/api/photos/' + encodeURIComponent(id),
     grande: id => '/api/photos/' + encodeURIComponent(id) + '/grande',
-    async envoyerPhoto(p) { const f = new FormData(); f.append('grande', p); f.append('petite', p.petite); return (await appel('POST', 'photos', f)).id },
+    async envoyerPhoto(p, compte) { const f = new FormData(); f.append('grande', p.grande); f.append('petite', p.petite); return (await appel('POST', 'photos', f, { compte })).id },
+    async lirePhoto(id) { const r = await fetch(this.grande(id), { credentials: 'same-origin' }).catch(() => { throw { code: 'reseau' } }); if (!r.ok) throw { code: 'photo' }; return r.blob() },
+    ajouterMouvement: m => appel('PUT', 'mouvements/' + crypto.randomUUID(), m),
+    supprimerMouvement: id => appel('DELETE', 'mouvements/' + id),
     limiteStockage: limiteMo => appel('PUT', 'stockage', { limiteMo }),
     connecterB2: (id, cle) => appel('POST', 'stockage/b2', { id, cle }),
     deplacerPhotos: () => appel('POST', 'stockage/deplacer'),

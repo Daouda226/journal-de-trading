@@ -37,6 +37,21 @@ for (const x of [{ ...T, sens: 'x' }, { ...T, date: 'x' }, { ...T, photo: '../x'
 assert.equal((await go('PUT', '/api/regles', { sim: 70, n: 5, win: 55, dev: 'FCFA', capital: 1000.5 })).s, 200); assert.equal((await go('PUT', '/api/regles', { sim: 1, n: 5, win: 55 })).s, 400);
 assert.equal((await go('GET', '/api/donnees')).j.regles.dev, 'FCFA'); assert.equal((await go('GET', '/api/donnees')).j.regles.capital, 1000.5);
 assert.equal((await go('PUT', '/api/trades/' + id, T, { Origin: 'https://pirate.dev' })).s, 403);
+// Clôture, discipline, dépôts et retraits
+{ const p2 = (await photo(JP(6))).j.id, i2 = crypto.randomUUID(), c = { ...T, photo2: p2, fin: '2026-12-30T10:00', erreurs: ['Trop de risque', ' Trop de risque ', '', 'x'.repeat(99)], conditions: { n: 3, manque: ['Stop placé'] } };
+  const lu = async () => (await go('GET', '/api/donnees')).j.trades.find(t => t.id === i2);
+  await go('PUT', '/api/trades/' + i2, { ...c, resu: 'ouvert' }); let l = await lu(); assert.deepEqual([l.fin, l.photo2, l.erreurs, l.conditions.n], [null, null, [], 3]);
+  for (const x of [{ fin: 'x' }, { photo2: '../x' }]) assert.equal((await go('PUT', '/api/trades/' + i2, { ...c, ...x })).s, 400);
+  assert.equal((await go('PUT', '/api/trades/' + i2, c, { 'X-Compte': awa })).j.erreur, 'session'); assert.equal((await go('PUT', '/api/trades/' + i2, c, { 'X-Compte': d.moi.id })).s, 200);
+  l = await lu(); assert.deepEqual([l.fin, l.photo2, l.erreurs.length, l.erreurs[1].length], ['2026-12-30T10:00', p2, 2, 40]); assert.equal((await go('DELETE', '/api/photos/' + p2)).j.erreur, 'verrouille');
+  env._db.prepare('delete from journal where id = ?').run(i2); await go('DELETE', '/api/photos/' + p2);
+  const base = { sim: 70, n: 5, win: 55, dev: 'FCFA', capital: 1000.5 }, regles = async () => (await go('GET', '/api/donnees')).j.regles;
+  await go('PUT', '/api/regles', { ...base, perteJour: 50, perteSemaine: -1, conditions: ['a', 'a', 'b'], erreurs: [] }); let r = await regles(); assert.deepEqual([r.perteJour, r.perteSemaine, r.conditions, r.erreurs], [50, null, ['a', 'b'], []]);
+  await go('PUT', '/api/regles', base); r = await regles(); assert.deepEqual([r.perteJour, r.conditions], [50, ['a', 'b']]);
+  const m = crypto.randomUUID(), m2 = crypto.randomUUID(); assert.equal((await go('PUT', '/api/mouvements/' + m, { date: '2026-12-01', montant: -20.5 })).s, 200); await go('PUT', '/api/mouvements/' + m2, { date: '2026-12-02', montant: 5 });
+  for (const x of [{ date: 'x', montant: 1 }, { date: '2026-12-01', montant: 0 }, { date: '2026-12-01', montant: '5' }]) assert.equal((await go('PUT', '/api/mouvements/' + crypto.randomUUID(), x)).s, 400);
+  ck = ckAwa; assert.deepEqual((await go('GET', '/api/donnees')).j.mouvements, []); await go('DELETE', '/api/mouvements/' + m); ck = admin;
+  assert.deepEqual((await go('GET', '/api/donnees')).j.mouvements.map(x => x.montant), [5, -20.5]); await go('DELETE', '/api/mouvements/' + m2); assert.equal((await go('GET', '/api/donnees')).j.mouvements.length, 1) }
 // Isolement : Awa ne voit ni ne touche rien de Daouda
 { const p = (await photo(JP(7))).j.id; await go('PUT', '/api/ia', { fournisseur: 'gemini', limite: 60, modele: 'gemini-3.8-flash', cle: CLE.gemini }); ck = ckAwa;
   const v = (await go('GET', '/api/donnees')).j; assert.deepEqual([v.trades, v.regles, v.ia.fournisseur, v.ia.gemini.cle, v.moi.identifiant, v.moi.admin], [[], null, 'aucune', null, 'awa', false]);
@@ -95,7 +110,7 @@ assert.notEqual((await go('PUT', '/api/inscriptions', { mode: 'code', renouveler
 await go('PUT', '/api/inscriptions', { mode: 'ouvertes' }); assert.equal((await inscrire('ali', PA)).s, 200);
 assert.equal((await go('DELETE', '/api/moi', { actuelle: PA })).j.erreur, 'administrateur'); assert.equal((await go('DELETE', '/api/comptes/' + c.j.id)).s, 404);
 assert.equal((await go('DELETE', '/api/comptes/' + awa)).j.fini, true); assert.equal(env._kv.size, avant - 6); ck = ck3; assert.equal((await go('GET', '/api/donnees')).s, 401);
-for (const x of ['photos', 'journal', 'preferences', 'connexions']) assert.equal(env._db.prepare(`select count(*) n from ${x} where compte = ?`).get(awa).n, 0, x);
+for (const x of ['photos', 'journal', 'preferences', 'connexions', 'mouvements']) assert.equal(env._db.prepare(`select count(*) n from ${x} where compte = ?`).get(awa).n, 0, x);
 entre(await entrer('ali', PA)); assert.equal((await go('DELETE', '/api/moi', { actuelle: PB })).j.erreur, 'mot_de_passe'); assert.equal((await go('DELETE', '/api/moi', { actuelle: PA })).j.fini, true); assert.equal((await entrer('ali', PA)).j.erreur, 'identifiants');
 // Backblaze : refus, connexion, déplacement, panne passagère, jeton expiré, quota, suppression
 ck = admin; const lier = (id, cle) => go('POST', '/api/stockage/b2', { id, cle }), vieille = (await photo(JP(1, 2, 3))).j.id, vue = async () => (await go('GET', '/api/comptes')).j.stockage;

@@ -19,6 +19,8 @@ const TABLES = [
   'create table if not exists preferences (compte text not null, cle text not null, doc text not null, primary key (compte, cle))',
   // octets : grande + petite ; lieu : 'kv' (Cloudflare) ou 'b2' (Backblaze) pour la grande
   'create table if not exists photos (compte text not null, id text not null, octets integer not null, lieu text not null, ref text, primary key (compte, id))',
+  // Dépôts (montant positif) et retraits (montant négatif)
+  'create table if not exists mouvements (compte text not null, id text not null, date text not null, montant real not null, primary key (compte, id))',
   'create table if not exists serveur (cle text primary key, doc text not null)',
   'create table if not exists compteurs (cle text primary key, total integer not null, fin integer not null)',
 ];
@@ -164,20 +166,26 @@ async function effacerCompte(env, id) {
   const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
   for (const p of l) await effacerPhoto(env, id, p);
   if (l.length === 12) return false;
-  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
+  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
 
 const texte = (v, max) => String(v ?? '').slice(0, max);
 const nombre = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
 const choix = (v, l) => { if (!l.includes(v)) throw new Erreur('requete'); return v };
+const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
+// Liste de textes courts, sans vide ni doublon
+const liste = (v, n, max) => Array.isArray(v) ? [...new Set(v.map(x => texte(x, max).trim()).filter(Boolean))].slice(0, n) : [];
 function trade(t) {
-  if (!t || typeof t !== 'object' || !texte(t.actif, 60).trim() || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t.date) || (t.photo && !PHOTO.test(t.photo))) throw new Erreur('requete');
+  if (!t || typeof t !== 'object' || !texte(t.actif, 60).trim() || !MOMENT.test(t.date) || (t.photo && !PHOTO.test(t.photo)) || (t.photo2 && !PHOTO.test(t.photo2)) || (t.fin && !MOMENT.test(t.fin))) throw new Erreur('requete');
   return {
     actif: texte(t.actif, 60).trim(), sens: choix(t.sens, ['achat', 'vente']), ut: texte(t.ut, 10), strat: texte(t.strat, 100),
     entree: nombre(t.entree), sl: nombre(t.sl), tp: nombre(t.tp), date: t.date, resu: choix(t.resu, ['ouvert', 'gagne', 'perdu', 'neutre']),
     pnl: nombre(t.pnl), com: texte(t.com, 5000), photo: t.photo || null, sig: texte(t.sig, 700),
     avis: t.avis ? { titre: texte(t.avis.titre, 60), n: nombre(t.avis.n), taux: nombre(t.avis.taux) } : null,
+    // fin : date de clôture ; photo2 : photo de sortie ; conditions : liste de contrôle au moment de l'entrée
+    fin: t.resu !== 'ouvert' && t.fin || null, photo2: t.resu !== 'ouvert' && t.photo2 || null, erreurs: t.resu === 'ouvert' ? [] : liste(t.erreurs, 15, 40),
+    conditions: t.conditions && Number.isInteger(t.conditions.n) && t.conditions.n > 0 ? { n: Math.min(10, t.conditions.n), manque: liste(t.conditions.manque, 10, 80) } : null,
   };
 }
 // Réussi ou Perdant : le trade est définitif
@@ -220,6 +228,8 @@ async function api(req, env, url) {
   const compte = sid && await B.prepare('select c.id, c.identifiant, c.sel, c.empreinte, c.admin, c.provisoire from connexions s join comptes c on c.id = s.compte where s.id = ? and s.fin > ?').bind(sid, Date.now()).first();
   if (!compte) throw new Erreur('session', 401);
   const moi = compte.id; // toutes les requêtes ci-dessous sont limitées à ce compte
+  // Un envoi préparé par un autre compte (autre onglet, trade gardé hors ligne) est refusé
+  const prevu = req.headers.get('X-Compte'); if (prevu && prevu !== moi) throw new Erreur('session', 401);
 
   if (m === 'POST' && quoi === 'deconnexion') { await B.prepare('delete from connexions where id = ?').bind(sid).run(); return json({ ok: true }, 200, cookie('', 0)) }
   if (quoi === 'moi') {
@@ -271,8 +281,8 @@ async function api(req, env, url) {
     throw new Erreur('requete', 404);
   }
   if (m === 'GET' && quoi === 'donnees') {
-    const [t, r] = await B.batch([B.prepare('select id, doc from journal where compte = ? order by date desc, id').bind(moi), B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi)]), ia = await vueIA(B, env, moi), st = await lireStockage(B), oc = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
-    return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire, octets: oc.o, limite: st.limiteMo * 1e6 } });
+    const [t, r, mv] = await B.batch([B.prepare('select id, doc from journal where compte = ? order by date desc, id').bind(moi), B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi), B.prepare('select id, date, montant from mouvements where compte = ? order by date desc, id').bind(moi)]), ia = await vueIA(B, env, moi), st = await lireStockage(B), oc = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
+    return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, mouvements: mv.results, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire, octets: oc.o, limite: st.limiteMo * 1e6 } });
   }
   if (quoi === 'trades' && UUID.test(id || '')) {
     if (m === 'PUT') {
@@ -292,9 +302,20 @@ async function api(req, env, url) {
     }
   }
   if (m === 'PUT' && quoi === 'regles') {
-    const r = await req.json().catch(() => ({}));
-    await ecrire(B, moi, 'regles', { sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null });
+    const r = await req.json().catch(() => ({})), v = await B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi).first(), avant = v ? JSON.parse(v.doc) : {};
+    // Une ancienne version de la page n'envoie pas ces champs : on garde leur valeur
+    const garde = (k, f) => k in r ? f(r[k]) : avant[k], perte = x => typeof x === 'number' && x > 0 && x <= 1e12 ? x : null;
+    await ecrire(B, moi, 'regles', { perteJour: garde('perteJour', perte), perteSemaine: garde('perteSemaine', perte), conditions: garde('conditions', x => liste(x, 10, 80)), erreurs: garde('erreurs', x => liste(x, 15, 40)), sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null });
     return json({ ok: true });
+  }
+  if (quoi === 'mouvements' && UUID.test(id || '')) {
+    if (m === 'PUT') {
+      const x = await req.json().catch(() => ({}));
+      if (!/^\d{4}-\d\d-\d\d$/.test(x.date) || !nombre(x.montant) || Math.abs(x.montant) > 1e12) throw new Erreur('requete');
+      if ((await B.prepare('select count(*) as n from mouvements where compte = ?').bind(moi).first()).n >= 1000) throw new Erreur('requete');
+      await B.prepare('insert into mouvements (compte, id, date, montant) values (?, ?, ?, ?) on conflict (compte, id) do nothing').bind(moi, id, x.date, x.montant).run(); return json({ ok: true });
+    }
+    if (m === 'DELETE') { await B.prepare('delete from mouvements where compte = ? and id = ?').bind(moi, id).run(); return json({ ok: true }) }
   }
   if (quoi === 'ia') {
     if (m === 'POST' && id === 'test') { // vérifie la clé et donne les modèles disponibles
@@ -327,7 +348,7 @@ async function api(req, env, url) {
     }
     if (PHOTO.test(id || '')) {
       if (m === 'DELETE') {
-        if (await B.prepare(`select 1 as ok from journal where compte = ? and json_extract(doc, '$.photo') = ? and not (${MODIFIABLE})`).bind(moi, id).first()) throw new Erreur('verrouille', 409);
+        if (await B.prepare(`select 1 as ok from journal where compte = ? and (json_extract(doc, '$.photo') = ? or json_extract(doc, '$.photo2') = ?) and not (${MODIFIABLE})`).bind(moi, id, id).first()) throw new Erreur('verrouille', 409);
         const p = await B.prepare('select id, lieu, ref from photos where compte = ? and id = ?').bind(moi, id).first(); if (p) await effacerPhoto(env, moi, p);
         return json({ ok: true });
       }

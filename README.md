@@ -103,7 +103,16 @@ Cet avis résume des trades passés. Il ne prédit pas le marché et n'est pas u
 
 ## Hors connexion et sauvegarde
 
-Sans Internet, l'application affiche la dernière copie des trades. L'enregistrement et la comparaison demandent une connexion. L'export CSV copie les trades, sans les photos.
+Sans Internet, l'application affiche la dernière copie des trades. Un nouveau trade et ses photos restent sur l'appareil (IndexedDB), puis partent au retour d'Internet, quand l'application est ouverte. Modifier un trade et comparer demandent une connexion. Effacer les données du navigateur efface aussi les trades pas encore envoyés.
+
+**Réglages > Sauvegarde complète** crée un zip : trades (CSV et JSON), photos et une page `journal.html` à lire sans l'application. L'application ne sait pas encore réimporter ce fichier. L'export CSV de l'Historique copie les trades, sans les photos.
+
+## Discipline et bilan
+
+- **Réglages > Discipline** : perte maximale par jour et par semaine (alerte à 80 % et à 100 % du résultat net), conditions à cocher avant d'entrer, erreurs à suivre. L'application avertit, elle ne bloque pas.
+- À la clôture : date de clôture, erreurs et photo de sortie. Ensuite, un trade Réussi ou Perdant est définitif.
+- Le Bilan classe chaque trade à sa date de clôture. Les dépôts et retraits changent le capital, pas les résultats.
+- Le rapport PDF porte sur le mois affiché dans le calendrier.
 
 ## Tests
 
@@ -112,6 +121,7 @@ Node 22 ou plus récent ; Python, Playwright et Pillow pour l'interface.
 ```
 node tests/serveur.mjs
 python3 tests/interface.py
+python3 tests/nouveautes.py
 ```
 
 ## Première version
