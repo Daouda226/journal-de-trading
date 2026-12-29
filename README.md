@@ -18,8 +18,9 @@ Les noms des menus ci-dessous peuvent changer légèrement.
 2. Créez un compte gratuit sur https://dash.cloudflare.com. Restez sur l'offre gratuite : aucune carte n'est nécessaire.
 3. Ouvrez **Workers & Pages**, créez une application à partir de votre dépôt GitHub et gardez le nom `journal-de-trading`. Commande de build : vide. Commande de déploiement : `npx wrangler deploy`.
 4. Déployez. La base D1 et l'espace KV des photos sont créés automatiquement.
-5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez `CLE_SECRETE` de type **Secret** : une longue suite aléatoire d'au moins 20 caractères. Pour en créer une sur Mac et la copier : `openssl rand -hex 24 | tr -d '\n' | pbcopy`. **Gardez-la dans un endroit sûr et ne la changez jamais** : tous les mots de passe et clés API en dépendent.
-6. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`. Créez le compte administrateur avec `CLE_SECRETE` comme code d'installation.
+5. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`, et créez le compte administrateur avec votre code d'installation. Ce code ne sert qu'une fois : seule son empreinte figure dans `serveur/index.js` (`INSTALLATION`, SHA-256 du code sans les tirets).
+
+La clé du serveur se crée toute seule et reste dans la base D1. Les mots de passe et les clés API en dépendent : ne videz pas la table `serveur`.
 
 Si le déploiement ne crée pas la base ou l'espace KV, créez-les dans le tableau de bord. Dans `wrangler.jsonc`, ajoutez `"database_id"` à côté de `"database_name"` et `"id"` à côté de `"binding": "PHOTOS"`, puis redéployez.
 
@@ -27,7 +28,7 @@ Si le déploiement ne crée pas la base ou l'espace KV, créez-les dans le table
 
 - Dans **Réglages > Utilisateurs**, l'administrateur choisit qui peut s'inscrire : avec un code d'invitation (par défaut), tout le monde, ou personne.
 - Chaque compte a ses trades, ses photos, son capital, ses règles et sa propre clé d'IA. L'administrateur ne voit pas le journal des autres dans l'application.
-- Il n'y a pas d'envoi d'e-mail. Un utilisateur qui oublie son mot de passe demande un mot de passe provisoire à l'administrateur. L'administrateur récupère le sien avec **Mot de passe oublié ?** et `CLE_SECRETE`.
+- Il n'y a pas d'envoi d'e-mail. Un utilisateur qui oublie son mot de passe demande un mot de passe provisoire à l'administrateur. L'administrateur ajoute d'abord dans Cloudflare un secret `CLE_SECRETE` (20 caractères minimum), dans **Settings > Variables and Secrets**, puis utilise **Mot de passe oublié ?** avec cette valeur.
 - Supprimer un compte efface aussi son journal et ses photos.
 - Le propriétaire du compte Cloudflare peut techniquement lire la base et les photos. Prévenez vos utilisateurs.
 

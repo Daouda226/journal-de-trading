@@ -1,5 +1,5 @@
 // Serveur du journal (Cloudflare Workers). Chaque compte a son propre journal, ses photos et ses réglages.
-// Secrets : CLE_SECRETE (20 caractères minimum, à ne jamais changer) et EMPREINTE_APK (application Android, facultatif).
+// La clé du serveur est créée toute seule et gardée dans la base. Facultatif dans Cloudflare : CLE_SECRETE (20 caractères minimum) et EMPREINTE_APK (Android).
 // L'IA, sa clé et ses limites se règlent dans l'application, onglet Réglages.
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -33,12 +33,30 @@ async function compter(base, cle, limite, fin) {
   return !!await base.prepare('insert into compteurs (cle, total, fin) values (?1, 1, ?2) on conflict (cle) do update set total = total + 1 where total < ?3 returning total').bind(cle, fin, limite).first();
 }
 
+// ---------- Clé du serveur
+// Empreinte du code d'installation. Il ne sert qu'à créer le tout premier compte, l'administrateur.
+const INSTALLATION = '272aae6aa1bcbcbec1deeaaea1b80667c76ee74cca8823a3acc54b2bcf0e1740';
+const cles = new WeakMap(), codeValide = env => typeof env.CLE_SECRETE === 'string' && env.CLE_SECRETE.trim().length >= 20 ? env.CLE_SECRETE.trim() : null;
+// Clé de la base, sinon CLE_SECRETE, sinon une clé neuve. Jamais de clé neuve s'il y a déjà des comptes : leurs mots de passe ne marcheraient plus.
+async function cleServeur(env) {
+  const B = env.BASE; if (cles.has(B)) return cles.get(B);
+  const lire = async () => (await B.prepare("select doc from serveur where cle = 'cle'").first())?.doc;
+  let k = await lire();
+  if (!k) {
+    if (codeValide(env)) return codeValide(env);
+    if (await B.prepare('select 1 as ok from comptes limit 1').first()) throw new Erreur('configuration', 500);
+    await B.prepare("insert into serveur (cle, doc) values ('cle', ?) on conflict (cle) do nothing").bind(randomBytes(32).toString('hex')).run();
+    k = await lire();
+  }
+  cles.set(B, k); return k;
+}
+
 // ---------- Comptes
 // Le navigateur transforme le mot de passe en « preuve » (PBKDF2, 600 000 tours). Le mot de passe lui-même n'arrive jamais ici.
-// Le serveur ne garde qu'une empreinte de cette preuve, liée à CLE_SECRETE.
+// Le serveur ne garde qu'une empreinte de cette preuve, liée à la clé du serveur.
 const MODES = ['fermees', 'code', 'ouvertes'], H = 3600e3;
-const empreinte = (env, sel, preuve) => createHmac('sha256', 'compte.' + env.CLE_SECRETE).update(sel + '.' + preuve).digest();
-const idSession = (jeton, env) => createHmac('sha256', 'session.' + env.CLE_SECRETE).update(jeton).digest('hex');
+const empreinte = (env, sel, preuve) => createHmac('sha256', 'compte.' + env.CLE).update(sel + '.' + preuve).digest();
+const idSession = (jeton, env) => createHmac('sha256', 'session.' + env.CLE).update(jeton).digest('hex');
 const jetonDe = req => (req.headers.get('Cookie') || '').match(new RegExp(`(?:^|; )${COOKIE}=([a-f0-9]{64})`))?.[1];
 const cookie = (v, age) => ({ 'Set-Cookie': `${COOKIE}=${v}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict` });
 const preuveValide = v => { if (typeof v !== 'string' || !/^[0-9a-f]{64}$/.test(v)) throw new Erreur('requete'); return v };
@@ -76,8 +94,8 @@ async function connexion(req, env, ip) {
 async function inscription(req, env, ip) {
   const x = await req.json().catch(() => ({})), i = identifiantValide(x.identifiant), p = preuveValide(x.preuve), B = env.BASE, code = String(x.code ?? '').trim();
   const premier = !await B.prepare('select 1 as ok from comptes limit 1').first(), rate = await garde(B, { ['code.' + ip]: 15 });
-  // Le tout premier compte est l'administrateur : il faut connaître CLE_SECRETE pour le créer
-  if (premier) { if (!memeTexte(code, env.CLE_SECRETE)) await rate('code_installation') }
+  // Le tout premier compte est l'administrateur : il faut le code d'installation, ou CLE_SECRETE
+  if (premier) { if (!memeTexte(hache(code.toUpperCase().replace(/[^A-Z0-9]/g, '')).toString('hex'), INSTALLATION) && !(codeValide(env) && memeTexte(code, codeValide(env)))) await rate('code_installation') }
   else {
     const r = await lireInscriptions(B);
     if (r.mode === 'fermees') throw new Erreur('inscriptions_fermees', 403);
@@ -93,11 +111,11 @@ async function changerPreuve(env, id, preuve, provisoire) {
   const sel = randomBytes(16).toString('hex'), B = env.BASE;
   await B.batch([B.prepare('update comptes set sel = ?, empreinte = ?, provisoire = ? where id = ?').bind(sel, empreinte(env, sel, preuveValide(preuve)).toString('hex'), provisoire, id), B.prepare('delete from connexions where compte = ?').bind(id)]);
 }
-// Mot de passe administrateur oublié : CLE_SECRETE permet d'en choisir un nouveau
+// Mot de passe administrateur oublié : CLE_SECRETE, ajoutée dans Cloudflare, permet d'en choisir un nouveau
 async function recuperation(req, env, ip) {
   const x = await req.json().catch(() => ({})), i = identifiantValide(x.identifiant), p = preuveValide(x.preuve), rate = await garde(env.BASE, { ['code.' + ip]: 15 });
   const c = await env.BASE.prepare('select id from comptes where identifiant = ? and admin = 1').bind(i).first();
-  if (!memeTexte(String(x.code ?? '').trim(), env.CLE_SECRETE) || !c) await rate('recuperation');
+  if (!codeValide(env) || !memeTexte(String(x.code ?? '').trim(), codeValide(env)) || !c) await rate('recuperation');
   await changerPreuve(env, c.id, p, 0);
   return ouvrirSession(env, c.id);
 }
@@ -166,8 +184,8 @@ function trade(t) {
 const MODIFIABLE = "json_extract(journal.doc, '$.resu') not in ('gagne', 'perdu')";
 const borne = (v, a, b) => { if (!Number.isInteger(v) || v < a || v > b) throw new Erreur('requete'); return v };
 
-// Réglages de l'IA. Les clés API sont chiffrées avec une clé tirée de CLE_SECRETE et ne ressortent jamais du serveur.
-const coffre = env => crypto.subtle.importKey('raw', hache('cles-ia.' + env.CLE_SECRETE), 'AES-GCM', false, ['encrypt', 'decrypt']);
+// Réglages de l'IA. Les clés API sont chiffrées avec une clé tirée de celle du serveur et ne ressortent jamais du serveur.
+const coffre = env => crypto.subtle.importKey('raw', hache('cles-ia.' + env.CLE), 'AES-GCM', false, ['encrypt', 'decrypt']);
 async function chiffrer(env, s) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return Buffer.concat([iv, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await coffre(env), new TextEncoder().encode(s)))]).toString('base64');
@@ -191,7 +209,7 @@ async function api(req, env, url) {
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
   await preparer(B);
-  if (!env.CLE_SECRETE || env.CLE_SECRETE.length < 20) throw new Erreur('configuration', 500);
+  env = { ...env, CLE: await cleServeur(env) };
   const ip = req.headers.get('CF-Connecting-IP') || 'local';
   if (m === 'POST' && quoi === 'connexion') return connexion(req, env, ip);
   if (m === 'POST' && quoi === 'inscription') return inscription(req, env, ip);

@@ -115,5 +115,23 @@ entre(await recup('daouda', env.CLE_SECRETE)); assert.equal((await go('GET', '/a
 { const x = PA; for (let i = 0; i < 1; i++) await go('PUT', '/api/moi', { actuelle: PB, preuve: x }) }
 ck = '';
 let s; for (let i = 0; i < 12; i++) s = (await entrer('daouda', PB)).j.erreur; assert.equal(s, 'essais'); assert.equal((await entrer('daouda', PA)).j.erreur, 'essais');
+// CLE_SECRETE retirée alors que des comptes existent : on s'arrête au lieu de créer une autre clé
 env.CLE_SECRETE = 'court'; assert.equal((await go('GET', '/api/etat')).j.erreur, 'configuration');
+// Sans CLE_SECRETE : la clé se crée toute seule et ne change plus
+{
+  const e = environnement({ CLE_SECRETE: undefined }), f = async (p, b) => { const r = await serveur.fetch(new Request(O + '/api/' + p, b ? { method: 'POST', body: JSON.stringify(b), headers: { Origin: O } } : {}), e); return { s: r.status, j: await r.json() } };
+  const lire = () => e._db.prepare("select doc from serveur where cle = 'cle'").get().doc, x = { identifiant: 'daouda', preuve: PA };
+  const [u, v] = await Promise.all([f('etat'), f('etat')]); assert.equal(u.j.installe, false); assert.equal(v.s, 200);
+  const k = lire(); assert.match(k, /^[0-9a-f]{64}$/);
+  for (const code of ['', 'undefined', 'null', k, 'AAAA-BBBB-CCCC-DDDD']) assert.equal((await f('inscription', { ...x, code })).j.erreur, 'code_installation');
+  if (process.env.CODE_INSTALLATION) {
+    assert.equal((await f('inscription', { ...x, code: process.env.CODE_INSTALLATION.toLowerCase() })).s, 200);
+    assert.equal((await f('inscription', { identifiant: 'pirate', preuve: PB, code: process.env.CODE_INSTALLATION })).j.erreur, 'code_invitation');
+    for (const code of ['', 'undefined', 'null', process.env.CODE_INSTALLATION]) assert.equal((await f('recuperation', { ...x, preuve: PB, code })).j.erreur, 'recuperation');
+    e.BASE = { ...e.BASE }; assert.equal((await f('connexion', x)).s, 200); // nouveau démarrage du serveur
+    e.CLE_SECRETE = 'ajoutee-plus-tard-0123456789'; e.BASE = { ...e.BASE }; assert.equal((await f('connexion', x)).s, 200); assert.equal(lire(), k);
+    assert.equal((await f('recuperation', { ...x, preuve: PB, code: e.CLE_SECRETE })).s, 200); assert.equal((await f('connexion', { ...x, preuve: PB })).s, 200);
+    console.log("Code d'installation : tests réussis");
+  }
+}
 console.log('Serveur : tests réussis');
