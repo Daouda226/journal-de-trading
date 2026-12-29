@@ -67,7 +67,7 @@ Photos : 1 Go au total et 1 000 enregistrements par jour. Si une limite est atte
 
 ## Calcul de l'avis
 
-1. L'IA décrit le nouveau graphique et le compare aux descriptions des 150 derniers trades clôturés de la même devise et du même sens. Une photo EUR/USD n'est jamais comparée à une autre devise.
+1. L'IA décrit le nouveau graphique et le compare aux descriptions des 150 derniers trades clôturés de la même devise, de la même unité de temps et du même sens. Une photo EUR/USD en H1 n'est comparée qu'à des photos EUR/USD en H1.
 2. Elle compare ensuite les images les plus proches, sans connaître le résultat des trades.
 3. Le code applique vos règles : 60 % de similitude, 5 trades semblables et 55 % de réussite par défaut.
 

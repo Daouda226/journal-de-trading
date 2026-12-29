@@ -35,7 +35,7 @@ with sync_playwright() as p:
             elif 'app.test' in u: route.fulfill(body=(ICI/'index.html').read_text(encoding='utf-8'),content_type='text/html')
             else: route.fulfill(body='',content_type='text/css')
         g.route('**/*',r);g.add_init_script('window.SEED='+json.dumps(seed)+';'+MOCK);g.goto('https://app.test/');g.wait_for_timeout(400)
-        g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.select_option('#actif','EUR/USD');g.click('#bCmp');g.wait_for_selector('#verdict')
+        g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.select_option('#actif','EUR/USD');g.select_option('#ut','H1');g.click('#bCmp');g.wait_for_selector('#verdict')
         print(name,g.inner_text('#verdict'),g.inner_text('#cmpT'),g.evaluate('CALLS.map(x=>x[1])'),'leak résultat:',g.evaluate("CALLS.some(x=>/gagne|perdu|65/.test(x[0]))"))
         g.screenshot(path=str(SORTIE/(name+'1.png')),full_page=True)
         g.select_option('#actif','GBP/USD');g.select_option('#resu','perdu');g.fill('#pnl','30,5');g.click('#bSave');g.wait_for_timeout(200)

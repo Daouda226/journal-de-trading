@@ -10,7 +10,7 @@ async function exemples() {
   await serveur.fetch(new Request('http://x/api/donnees'), env);
   for (let i = 0; i < 9; i++) {
     const p = crypto.randomUUID() + '.jpg', perdu = i % 3 === 0; env._kv.set(p, new Uint8Array(img));
-    env._db.prepare('insert into trades values (?,?,?)').run(crypto.randomUUID(), `2026-12-0${9 - i}T09:30`, JSON.stringify({ actif: i < 7 ? ['EUR/USD', 'eurusd', 'EUR-USD'][i % 3] : 'Or', sens: 'achat', ut: 'H1', strat: ['Rebond', 'Cassure'][i % 2], entree: 1.08, sl: 1.07, tp: 1.1, date: `2026-12-0${9 - i}T09:30`, resu: perdu ? 'perdu' : 'gagne', pnl: perdu ? -40 : 65, com: 'Entrée après confirmation', photo: p, sig: i === 2 ? '' : 'Tendance haussière, repli', avis: null }));
+    env._db.prepare('insert into trades values (?,?,?)').run(crypto.randomUUID(), `2026-12-0${9 - i}T09:30`, JSON.stringify({ actif: i < 7 ? ['EUR/USD', 'eurusd', 'EUR-USD'][i % 3] : 'Or', sens: 'achat', ut: i === 6 ? 'M5' : 'H1', strat: ['Rebond', 'Cassure'][i % 2], entree: 1.08, sl: 1.07, tp: 1.1, date: `2026-12-0${9 - i}T09:30`, resu: perdu ? 'perdu' : 'gagne', pnl: perdu ? -40 : 65, com: 'Entrée après confirmation', photo: p, sig: i === 2 ? '' : 'Tendance haussière, repli', avis: null }));
   }
 }
 http.createServer(async (q, s) => {
