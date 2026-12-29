@@ -45,7 +45,18 @@ with sync_playwright() as p:
             with g.expect_download() as f: g.click('#bCsv')
             assert '"XAU/USD"' in Path(f.value.path()).read_text(encoding='utf-8')
             g.click('[data-rm]'); g.click('[data-rm]'); attendre(g, "k1.textContent==='9'"); g.wait_for_timeout(200); assert etat()['photos'] == 9
-            g.click('#t-bilan'); assert g.is_visible('#curve'); g.click('#t-regl'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
+            g.click('#t-bilan'); assert g.is_visible('#curve')
+            T = [(t['date'][:10], t['pnl']) for t in etat()['trades'] if t['pnl'] is not None]; net = sum(x for _, x in T); fr = lambda n: ('+' if n > 0 else '−' if n < 0 else '') + f'{abs(n):.2f}'.rstrip('0').rstrip('.').replace('.', ',') + ' $'
+            N = lambda s: s.replace('\u202f', '').replace('\xa0', ' '); from datetime import date, timedelta; A = date.today(); lundi = str(A - timedelta(A.weekday()))
+            for k, debut in enumerate([lundi, str(A)[:8] + '01', str(A)[:5] + '01-01']):
+                w = [x for d, x in T if d >= debut]; c = N(g.locator('.per article').nth(k).inner_text()); assert ('Aucun trade' if not w else 'Gagnant' if sum(w) > 0 else 'Perdant') in c and (not w or fr(sum(w)) in c), (debut, c, w)
+            g.fill('#capital', 'abc'); g.click('#bCap'); assert 'positif' in g.inner_text('#capP')
+            g.fill('#capital', '1 000'); g.click('#bCap'); attendre(g, "capA.textContent!=='–'"); assert N(g.inner_text('#capA')) == fr(1000 + net)[1:] and fr(net) in N(g.inner_text('#capP')), g.inner_text('#cap')
+            g.click('[data-per=tout]'); tot = [N(x) for x in g.locator('.gp.tot').all_inner_texts()]; assert fr(sum(x for _, x in T if x > 0)) in tot[0] and fr(sum(x for _, x in T if x < 0)) in tot[1], tot
+            g.click('[data-per=mois]'); g.click('[data-va="1"]'); assert 'novembre' in g.inner_text('.nav').lower() or A.month != 12; g.click('[data-va="-1"]'); assert g.is_disabled('[data-va="-1"]')
+            assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'bilan : la page déborde'; g.screenshot(path=str(SORTIE / f'{nom}5.png'), full_page=True)
+            g.reload(); attendre(g, "k1.textContent==='9'"); g.click('#t-bilan'); assert g.input_value('#capital') == '1000'
+            g.click('#t-regl'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'la page déborde'
             g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='9'"); assert g.is_disabled('#bSave')
             etat('?panne=0'); g.reload(); attendre(g, "note.hidden&&k1.textContent==='9'"); g.click('#bOut'); g.wait_for_selector('#login')

@@ -62,7 +62,7 @@ $('autre').addEventListener('change',finirAutre);
 
 // Comparaison
 function gate(){
-  const has=!!(photo||photoId)&&!!$('actif').value&&$('actif').value!=='autre'&&!!$('ut').value;$('bCmp').disabled=!(has&&enLigne&&loaded&&NOM[ia?.fournisseur])||!!ctl;$('bSave').disabled=!enLigne||!loaded||saving;for(const i of['bRules','ia-save','ia-test'])$(i).disabled=!enLigne||!loaded;
+  const has=!!(photo||photoId)&&!!$('actif').value&&$('actif').value!=='autre'&&!!$('ut').value;$('bCmp').disabled=!(has&&enLigne&&loaded&&NOM[ia?.fournisseur])||!!ctl;$('bSave').disabled=!enLigne||!loaded||saving;for(const i of['bRules','bCap','ia-save','ia-test'])$(i).disabled=!enLigne||!loaded;
   if(!ctl&&!avis)$('cmpT').textContent=!enLigne?'Connexion Internet nécessaire pour comparer et enregistrer.':!NOM[ia?.fournisseur]?'Pour comparer, choisissez une IA dans l’onglet Réglages.':!has?(photo||photoId?'Choisissez la devise et l’unité de temps pour lancer la comparaison.':'Ajoutez une photo, puis choisissez la devise et l’unité de temps.'):NOM[ia.fournisseur]+' cherche les trades semblables sans connaître leur résultat.';
 }
 const ERR={limite:'La limite d’appels du jour est atteinte. Vous pouvez la changer dans Réglages.',quota:'Quota Gemini atteint. Réessayez dans une minute ; si le message revient, attendez demain ou choisissez un modèle Flash-Lite dans Réglages.',modele:'Ce modèle n’est pas disponible. Testez la clé dans Réglages, puis choisissez-en un autre.',pays:'Google refuse la demande depuis la région du serveur. Réessayez plus tard ou choisissez Claude.',ia_absente:'Choisissez une IA dans Réglages.',cle_absente:'Ajoutez une clé API dans Réglages. Après un changement de mot de passe, il faut la saisir de nouveau.',occupe:'L’IA est très sollicitée. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API est refusée. Vérifiez-la dans Réglages.',photo_absente:'Une ancienne photo est introuvable dans le stockage.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'L’IA n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
@@ -169,21 +169,55 @@ $('bCsv').onclick=()=>{
 };
 
 // Bilan
+const iso=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`,somme=v=>Math.round(v.reduce((s,t)=>s+t.pnl,0)*100)/100,plat=n=>money(n).replace('+','');
+let per='mois',recul=0,toutVoir=false;
+// Bornes de la période, k périodes en arrière. La semaine commence le lundi.
+function periode(p,k=0){
+  const d=new Date(),f=(x,o)=>x.toLocaleDateString('fr-FR',o),Y=d.getFullYear(),M=d.getMonth(),J=d.getDate();let a,b,n;
+  if(p==='tout')return{a:'',b:'9999',n:'Tout l’historique'};
+  if(p==='semaine'){const l=J-(d.getDay()+6)%7-7*k;a=new Date(Y,M,l);b=new Date(Y,M,l+7);n=`Du ${f(a,{day:'numeric',month:'short'})} au ${f(new Date(Y,M,l+6),{day:'numeric',month:'short',year:'numeric'})}`}
+  else if(p==='mois'){a=new Date(Y,M-k,1);b=new Date(Y,M-k+1,1);n=f(a,{month:'long',year:'numeric'});n=n[0].toUpperCase()+n.slice(1)}
+  else{a=new Date(Y-k,0,1);b=new Date(Y-k+1,0,1);n='Année '+(Y-k)}
+  return{a:iso(a),b:iso(b),n};
+}
+const dans=(v,p)=>v.filter(t=>{const j=String(t.date).slice(0,10);return j>=p.a&&j<p.b});
+const etatDe=(v,n)=>!v.length?'Aucun trade':n>0?'Gagnant':n<0?'Perdant':'À l’équilibre';
+function drawCapital(){
+  const c=rules.capital,v=closed().filter(t=>typeof t.pnl==='number'),n=somme(v),ok=typeof c==='number';
+  $('capA').textContent=ok?plat(c+n):'–';$('capP').className=ok?cls(n):'mute';
+  $('capP').textContent=!ok?'Saisissez votre capital pour suivre son évolution.':money(n)+(c>0?` (${n>0?'+':n<0?'−':''}${Math.abs(n/c*100).toLocaleString('fr-FR',{maximumFractionDigits:1})} %) depuis le départ`:'');
+}
+function historiques(v){
+  const p=periode(per,recul),w=dans(v,p).slice().reverse(),g=w.filter(t=>t.pnl>0),l=w.filter(t=>t.pnl<0),n=somme(w);
+  const col=(titre,a,c)=>`<div><h3>${titre}</h3><div class="gp tot ${c}"><span>Total (${a.length} trade${a.length>1?'s':''})</span><b>${esc(money(somme(a)))}</b></div>${(toutVoir?a:a.slice(0,20)).map(t=>`<div class="gp"><span>${esc(t.actif)}${t.ut?' '+esc(t.ut):''}<br><span class="mute">${esc(day(t.date))} · ${t.sens==='vente'?'Vente':'Achat'}</span></span><b class="${c}">${esc(money(t.pnl))}</b></div>`).join('')||'<p class="mute" style="margin-top:10px">Rien sur cette période.</p>'}</div>`;
+  return `<h3 style="margin-top:30px">Historique des gains et des pertes</h3><div class="row seg">${[['semaine','Semaine'],['mois','Mois'],['annee','Année'],['tout','Tout']].map(([k,x])=>`<button data-per="${k}" aria-pressed="${k===per}">${x}</button>`).join('')}</div>
+  <div class="nav">${per==='tout'?'':'<button data-va="1" aria-label="Période précédente">←</button>'}<b>${esc(p.n)}<br><span class="${cls(n)}">${etatDe(w,n)}${w.length?' : '+esc(money(n)):''}</span></b>${per==='tout'?'':`<button data-va="-1" aria-label="Période suivante" ${recul?'':'disabled'}>→</button>`}</div>
+  <div class="two">${col('Gains',g,'win')}${col('Pertes',l,'loss')}</div>${!toutVoir&&Math.max(g.length,l.length)>20?'<button data-tout style="margin-top:14px">Afficher tous les trades</button>':''}`;
+}
+$('bil').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.per){per=d.per;recul=0;toutVoir=false}else if(d.va)recul=Math.max(0,recul+ +d.va);else if('tout'in d)toutVoir=true;drawBilan();$('bil').querySelector(d.per?`[data-per=${d.per}]`:d.va?`[data-va="${d.va}"]`:'x')?.focus({preventScroll:true})};
 const group=(key,title)=>{const g={};for(const t of closed())if(t[key])(g[t[key]]??=[]).push(t);const a=Object.entries(g).map(([k,v])=>[k,stats(v)]).filter(x=>x[1].n).sort((a,b)=>b[1].n-a[1].n).slice(0,8);return a.length?`<div><h3>${title}</h3>${a.map(([k,s])=>`<div class="h"><span>${esc(k)}</span><b>${s.rate} % de ${s.n}</b><div class="bar"><i style="width:${s.rate}%"></i></div>${s.nv?`<span class="${cls(s.sum)}">${esc(money(s.sum))}</span>`:''}</div>`).join('')}</div>`:''};
 function drawBilan(){
+  drawCapital();
   const a=closed(),v=a.filter(t=>typeof t.pnl==='number').sort((x,y)=>String(x.date).localeCompare(y.date));
   if(!a.length){$('bil').innerHTML='<div class="empty"><h3>Pas encore de trade clôturé</h3><p>La courbe de vos résultats apparaîtra ici.</p></div>';return}
   const gs=v.filter(t=>t.pnl>0),ps=v.filter(t=>t.pnl<0),sg=gs.reduce((s,t)=>s+t.pnl,0),sp=-ps.reduce((s,t)=>s+t.pnl,0);
-  $('bil').innerHTML=`${v.length>1?'<h3 style="margin-top:16px">Résultat cumulé</h3><svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p><div class="two">${group('actif','Réussite par devise')}${group('ut','Réussite par unité de temps')}</div>`;
+  const cap=typeof rules.capital==='number'?rules.capital:0,sans=a.length-v.length;
+  $('bil').innerHTML=`<div class="per">${[['semaine','Cette semaine'],['mois','Ce mois-ci'],['annee','Cette année']].map(([k,x])=>{const w=dans(v,periode(k)),n=somme(w);return `<article><span class="mute">${x}</span><b class="${cls(n)}">${etatDe(w,n)}${w.length?'<br>'+esc(money(n)):''}</b><span class="mute">${w.length?`${w.length} trade${w.length>1?'s':''} · gains ${esc(money(somme(w.filter(t=>t.pnl>0))))} · pertes ${esc(money(somme(w.filter(t=>t.pnl<0))))}`:'Rien à compter'}</span></article>`}).join('')}</div>${sans?`<p class="mute" style="margin-top:10px">${sans} trade${sans>1?'s clôturés sans montant ne sont pas comptés':' clôturé sans montant n’est pas compté'}. Ajoutez le gain ou la perte dans l’historique.</p>`:''}${historiques(v)}${v.length>1?`<h3 style="margin-top:34px">${cap?'Évolution du capital':'Résultat cumulé'}</h3>`+'<svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p><div class="two">${group('actif','Réussite par devise')}${group('ut','Réussite par unité de temps')}</div>`;
   const el=$('curve');if(!el)return;const W=el.clientWidth,H=260;if(!W)return;
-  let s=0;const y=[0,...v.map(t=>s+=t.pnl)],lo=Math.min(...y),hi=Math.max(...y),Y=n=>18+(hi-n)/((hi-lo)||1)*(H-36),X=i=>4+i/(y.length-1)*(W-8);
+  let s=cap;const y=[cap,...v.map(t=>s+=t.pnl)],lo=Math.min(...y),hi=Math.max(...y),Y=n=>18+(hi-n)/((hi-lo)||1)*(H-36),X=i=>4+i/(y.length-1)*(W-8);
   el.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  el.innerHTML=`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--link)" stroke-width="3" stroke-linejoin="round" points="${y.map((n,i)=>X(i)+','+Y(n)).join(' ')}"/><circle cx="${X(y.length-1)}" cy="${Y(s)}" r="5" fill="var(--link)"/><text x="4" y="13" font-size="13" fill="var(--mute)">Plus haut ${esc(money(hi))}</text><text x="4" y="${H-3}" font-size="13" fill="var(--mute)">Plus bas ${esc(money(lo))}</text>`;
+  el.innerHTML=`<line x1="0" x2="${W}" y1="${Y(cap)}" y2="${Y(cap)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--link)" stroke-width="3" stroke-linejoin="round" points="${y.map((n,i)=>X(i)+','+Y(n)).join(' ')}"/><circle cx="${X(y.length-1)}" cy="${Y(s)}" r="5" fill="var(--link)"/><text x="4" y="13" font-size="13" fill="var(--mute)">Plus haut ${esc((cap?plat:money)(hi))}</text><text x="4" y="${H-3}" font-size="13" fill="var(--mute)">Plus bas ${esc((cap?plat:money)(lo))}</text>`;
 }
 addEventListener('resize',()=>{if(!$('p-bilan').hidden)drawBilan()});
-function showRules(){$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-dev').value=rules.dev}
+$('fCap').onsubmit=async e=>{
+  e.preventDefault();const s=$('capital').value.trim(),n=num(s),dit=x=>{$('capP').className='mute';$('capP').textContent=x};
+  if(s&&(n===null||n<0))return dit('Le capital doit être un nombre positif.');
+  const r={...rules,capital:s?n:null};$('bCap').disabled=true;
+  try{await B.enregistrerRegles(r);rules=r;$('capital').blur();showRules();draw()}catch{dit('Échec de l’enregistrement. Réessayez.')}finally{gate()}
+};
+function showRules(){$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
 $('bRules').onclick=async()=>{
-  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),dev:$('r-dev').value.trim()||'$'};
+  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),dev:$('r-dev').value.trim()||'$',capital:rules.capital??null};
   try{await B.enregistrerRegles(r);rules=r;showRules();draw();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
 };
 // Réglages de l'IA

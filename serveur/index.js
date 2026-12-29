@@ -113,7 +113,7 @@ async function api(req, env, url) {
   }
   if (m === 'PUT' && quoi === 'regles') {
     const r = await req.json().catch(() => ({}));
-    await B.prepare('insert into reglages (id, doc) values (1, ?1) on conflict (id) do update set doc = ?1').bind(JSON.stringify({ sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), dev: texte(r.dev, 6) || '$' })).run();
+    await B.prepare('insert into reglages (id, doc) values (1, ?1) on conflict (id) do update set doc = ?1').bind(JSON.stringify({ sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null })).run();
     return json({ ok: true });
   }
   if (quoi === 'ia') {

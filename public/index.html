@@ -103,6 +103,15 @@ textarea{min-height:90px;resize:vertical}
 <div id="list"></div><button id="more" hidden style="margin-top:16px">Afficher plus</button></section>
 
 <style>
+#cap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;align-items:end;background:var(--soft);border-radius:8px;padding:20px;margin-top:18px}
+#cap form{display:flex;gap:10px;align-items:end}#cap label{flex:1}#cap b{display:block;font-size:34px;line-height:1.1;font-weight:600}
+.per{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+.per article{border:1px solid var(--line);border-radius:8px;padding:16px}.per b{display:block;font-size:24px;line-height:1.2;font-weight:600}
+@media(max-width:620px){.per{grid-template-columns:minmax(0,1fr)}}
+.seg button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.nav{display:flex;align-items:center;gap:10px;margin-top:12px}.nav b{flex:1;text-align:center}
+.gp{display:flex;justify-content:space-between;gap:12px;padding-block:9px;border-bottom:1px solid var(--line)}.gp b{white-space:nowrap}
+.gp.tot{border-bottom:3px solid currentColor;font-size:20px;font-weight:600}
 #curve{width:100%;height:260px;display:block;margin-top:10px}
 .h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;margin-top:12px}.h .bar{grid-column:1/-1;margin:2px 0}
 .rules{background:var(--soft);border-radius:8px;padding:20px;margin-top:32px}
@@ -110,7 +119,9 @@ textarea{min-height:90px;resize:vertical}
 @media(max-width:760px){.rules div{grid-template-columns:repeat(2,minmax(0,1fr))}}
 dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog img{display:block;max-width:96vw;max-height:84vh}dialog button{margin:8px}dialog::backdrop{background:#000c}
 </style>
-<section id="p-bilan" hidden><h2>Bilan</h2><div id="bil"></div>
+<section id="p-bilan" hidden><h2>Bilan</h2>
+<div id="cap"><form id="fCap"><label>Capital de départ<input id="capital" inputmode="decimal" placeholder="Montant"></label><button id="bCap" disabled>Enregistrer</button></form><div><span class="mute">Capital actuel</span><b id="capA">–</b><span id="capP" role="status"></span></div></div>
+<div id="bil"></div>
 </section>
 
 <style>

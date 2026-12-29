@@ -22,8 +22,8 @@ assert.equal((await go('PUT', '/api/trades/' + id, T)).s, 200);
 assert.equal((await go('PATCH', '/api/trades/' + id, { sig: 'repli' })).s, 200);
 let d = (await go('GET', '/api/donnees')).j; assert.equal(d.trades[0].sig, 'repli'); assert.equal(d.trades[0].com, T.com); assert.equal(d.trades[0].pnl, 65);
 for (const x of [{ ...T, sens: 'x' }, { ...T, date: 'x' }, { ...T, photo: '../x' }, { ...T, actif: ' ' }, null]) assert.equal((await go('PUT', '/api/trades/' + id, x)).s, 400);
-assert.equal((await go('PUT', '/api/regles', { sim: 70, n: 5, win: 55, dev: 'FCFA' })).s, 200); assert.equal((await go('PUT', '/api/regles', { sim: 1, n: 5, win: 55 })).s, 400);
-assert.equal((await go('GET', '/api/donnees')).j.regles.dev, 'FCFA');
+assert.equal((await go('PUT', '/api/regles', { sim: 70, n: 5, win: 55, dev: 'FCFA', capital: 1000.5 })).s, 200); assert.equal((await go('PUT', '/api/regles', { sim: 1, n: 5, win: 55 })).s, 400);
+assert.equal((await go('GET', '/api/donnees')).j.regles.dev, 'FCFA'); assert.equal((await go('GET', '/api/donnees')).j.regles.capital, 1000.5);
 assert.equal((await go('PUT', '/api/trades/' + id, T, { Origin: 'https://pirate.dev' })).s, 403);
 // Photos
 const jpg = new Uint8Array([0xff, 0xd8, 1, 2]), ph = (await go('POST', '/api/photos', jpg)).j.id; assert.match(ph, /\.jpg$/);
