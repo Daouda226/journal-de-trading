@@ -45,7 +45,7 @@ with sync_playwright() as p:
             with g.expect_download() as f: g.click('#bCsv')
             assert '"XAU/USD"' in Path(f.value.path()).read_text(encoding='utf-8')
             g.click('[data-rm]'); g.click('[data-rm]'); attendre(g, "k1.textContent==='9'"); g.wait_for_timeout(200); assert etat()['photos'] == 9
-            g.click('#t-bilan'); assert g.is_visible('#curve')
+            g.click('#t-bilan'); assert g.is_visible('#curve') and 'Réussite par' not in g.inner_text('#p-bilan')
             T = [(t['date'][:10], t['pnl']) for t in etat()['trades'] if t['pnl'] is not None]; net = sum(x for _, x in T); fr = lambda n: ('+' if n > 0 else '−' if n < 0 else '') + f'{abs(n):.2f}'.rstrip('0').rstrip('.').replace('.', ',') + ' $'
             N = lambda s: s.replace('\u202f', '').replace('\xa0', ' '); from datetime import date, timedelta; A = date.today(); lundi = str(A - timedelta(A.weekday()))
             for k, debut in enumerate([lundi, str(A)[:8] + '01', str(A)[:5] + '01-01']):
