@@ -149,4 +149,15 @@ env.CLE_SECRETE = 'court'; assert.equal((await go('GET', '/api/etat')).j.erreur,
     console.log("Code d'installation : tests réussis");
   }
 }
+// Plan de trading : compte administrateur seulement, une seule fois, sans écraser ce qui existe
+{
+  const e = environnement(); let k = '';
+  const f = async (m, p, b) => { const r = await serveur.fetch(new Request(O + '/api/' + p, { method: m, body: b && JSON.stringify(b), headers: { ...(m === 'GET' ? {} : { Origin: O }), Cookie: k } }), e); const c = r.headers.get('set-cookie'); if (c) k = c.split(';')[0]; return r.json() };
+  const lu = async () => (await f('GET', 'donnees')).regles, regles = { sim: 60, n: 5, win: 55, dev: '$', capital: 500 };
+  await f('POST', 'inscription', { identifiant: 'daouda', preuve: PA, code: e.CLE_SECRETE }); await f('PUT', 'regles', { ...regles, perteJour: 20 });
+  let r = await lu(); assert.equal(r.conditions.length, 10); assert(r.conditions.every(x => x.length <= 80)); assert.equal(r.erreurs.length, 9); assert(r.erreurs.every(x => x.length <= 40)); assert.deepEqual([r.capital, r.perteJour], [500, 20]);
+  await f('PUT', 'regles', { ...r, conditions: [], erreurs: ['a'] }); r = await lu(); assert.deepEqual([r.conditions, r.erreurs], [[], ['a']]);
+  e._db.prepare("delete from preferences where cle = 'plan'").run(); await f('PUT', 'regles', { ...r, conditions: ['à moi'] }); r = await lu(); assert.deepEqual([r.conditions, r.erreurs], [['à moi'], ['a']]);
+  const code = (await f('GET', 'comptes')).inscriptions.code; k = ''; await f('POST', 'inscription', { identifiant: 'awa', preuve: PB, code }); assert.equal(await lu(), null);
+}
 console.log('Serveur : tests réussis');

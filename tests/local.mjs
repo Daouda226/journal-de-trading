@@ -5,8 +5,11 @@ import { environnement, appels, b2 } from './faux.mjs';
 import serveur from '../serveur/index.js';
 const env = environnement(), PORT = 8765, PUB = new URL('../public/', import.meta.url), img = readFileSync(process.argv[2]);
 const csp = readFileSync(new URL('_headers', PUB), 'utf8').match(/Content-Security-Policy: (.*)/)[1];
+// Le plan de l'administrateur est retiré : ces parcours partent de réglages vides
+const sansPlan = nom => { const id = env._db.prepare('select id from comptes where identifiant = ?').get(nom)?.id; if (id) { env._db.prepare("delete from preferences where compte = ? and cle = 'regles'").run(id) } };
 let panne = false, muet = false; // muet : le serveur enregistre le trade, mais sa réponse se perd
 function exemples(nom) {
+  sansPlan(nom);
   const compte = env._db.prepare('select id from comptes where identifiant = ?').get(nom).id;
   for (let i = 0; i < 9; i++) {
     const p = crypto.randomUUID() + '.jpg', perdu = i % 3 === 0; env._kv.set(compte + '/' + p, new Uint8Array(img)); env._kv.set('grande/' + compte + '/' + p, new Uint8Array(img)); env._db.prepare('insert into photos values (?,?,?,?,?)').run(compte, p, img.length * 2, 'kv', null);

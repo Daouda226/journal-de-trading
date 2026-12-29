@@ -110,6 +110,7 @@ Sans Internet, l'application affiche la dernière copie des trades. Un nouveau t
 ## Discipline et bilan
 
 - **Réglages > Discipline** : perte maximale par jour et par semaine (alerte à 80 % et à 100 % du résultat net), conditions à cocher avant d'entrer, erreurs à suivre. L'application avertit, elle ne bloque pas.
+- Le compte administrateur reçoit une fois le plan de `serveur/plan.js` (conditions et erreurs). Les autres comptes partent sans conditions.
 - À la clôture : date de clôture, erreurs et photo de sortie. Ensuite, un trade Réussi ou Perdant est définitif.
 - Le Bilan classe chaque trade à sa date de clôture. Les dépôts et retraits changent le capital, pas les résultats.
 - Le rapport PDF porte sur le mois affiché dans le calendrier.
