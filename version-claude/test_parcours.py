@@ -38,13 +38,13 @@ with sync_playwright() as p:
         g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.select_option('#actif','EUR/USD');g.select_option('#ut','H1');g.click('#bCmp');g.wait_for_selector('#verdict')
         print(name,g.inner_text('#verdict'),g.inner_text('#cmpT'),g.evaluate('CALLS.map(x=>x[1])'),'leak résultat:',g.evaluate("CALLS.some(x=>/gagne|perdu|65/.test(x[0]))"))
         g.screenshot(path=str(SORTIE/(name+'1.png')),full_page=True)
-        g.select_option('#actif','GBP/USD');g.select_option('#resu','perdu');g.fill('#pnl','30,5');g.click('#bSave');g.wait_for_timeout(200)
+        g.select_option('#actif','GBP/USD');g.select_option('#resu','perdu');g.fill('#pnl','30,5');g.click('#bSave');assert 'Confirmer' in g.inner_text('#bSave');g.click('#bSave');g.wait_for_timeout(200)
         print(g.inner_text('#fMsg'),g.evaluate("JSON.stringify([...M].at(-1))"))
         g.click('#t-histo');g.wait_for_timeout(300);g.screenshot(path=str(SORTIE/(name+'2.png')))
-        g.click('[data-ed]');print(g.input_value('#actif'),g.input_value('#pnl'));g.fill('#com','x');g.click('#bSave');g.wait_for_timeout(150);print('n',g.evaluate('M.size'))
+        assert g.locator('[data-ed],[data-rm]').count()==0;g.click('#t-trade');g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.select_option('#actif','GBP/USD');g.select_option('#ut','H1');g.click('#bSave');g.wait_for_timeout(200);g.click('#t-histo');g.click('[data-ed]');print(g.input_value('#actif'),g.input_value('#pnl'));g.fill('#com','x');g.click('#bSave');g.wait_for_timeout(150);print('n',g.evaluate('M.size'))
         g.click('#t-histo');g.click('#bCsv');print(g.evaluate('CSV.split("\\n")[1]'));g.click('[data-rm]');g.click('[data-rm]');g.wait_for_timeout(100);print('n',g.evaluate('M.size'))
         g.click('#t-bilan');g.wait_for_timeout(200);g.fill('#r-n','20');g.click('#bRules');g.wait_for_timeout(100);print(g.inner_text('#rMsg'));g.screenshot(path=str(SORTIE/(name+'3.png')),full_page=True)
-        assert g.evaluate('M.size')==10, 'nombre de documents inattendu'
+        assert g.evaluate('M.size')==11, 'nombre de documents inattendu'
         assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'la page déborde'
     b.close()
 assert not ERREURS, ERREURS

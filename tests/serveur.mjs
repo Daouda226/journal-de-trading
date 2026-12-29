@@ -18,7 +18,8 @@ const c = await go('POST', '/api/connexion', { motDePasse: env.MOT_DE_PASSE }); 
 const sc = c.r.headers.get('set-cookie'); assert.match(sc, /HttpOnly; Secure; SameSite=Strict/); ck = sc.split(';')[0];
 assert(!env._db.prepare('select id from sessions').all().some(x => ck.includes(x.id)), 'jeton stocké en clair');
 // Trades et règles
-assert.equal((await go('PUT', '/api/trades/' + id, T)).s, 200);
+assert.equal((await go('PUT', '/api/trades/' + id, { ...T, resu: 'ouvert', pnl: null })).s, 200); assert.equal((await go('PUT', '/api/trades/' + id, T)).s, 200);
+assert.equal((await go('PUT', '/api/trades/' + id, { ...T, pnl: 999 })).j.erreur, 'verrouille'); assert.equal((await go('DELETE', '/api/trades/' + id)).j.erreur, 'verrouille');
 assert.equal((await go('PATCH', '/api/trades/' + id, { sig: 'repli' })).s, 200);
 let d = (await go('GET', '/api/donnees')).j; assert.equal(d.trades[0].sig, 'repli'); assert.equal(d.trades[0].com, T.com); assert.equal(d.trades[0].pnl, 65);
 for (const x of [{ ...T, sens: 'x' }, { ...T, date: 'x' }, { ...T, photo: '../x' }, { ...T, actif: ' ' }, null]) assert.equal((await go('PUT', '/api/trades/' + id, x)).s, 400);
@@ -56,7 +57,7 @@ const s2 = (await go('DELETE', '/api/ia/gemini')).j; assert.equal(s2.fournisseur
 assert.deepEqual((await go('GET', '/.well-known/assetlinks.json')).j, []); env.EMPREINTE_APK = 'AA:BB'; assert.equal((await go('GET', '/.well-known/assetlinks.json')).j[0].target.sha256_cert_fingerprints[0], 'AA:BB');
 // Suppression, changement de mot de passe, déconnexion
 await go('DELETE', '/api/photos/' + ph); assert.equal((await go('GET', '/api/photos/' + ph)).s, 404);
-await go('DELETE', '/api/trades/' + id); assert.equal((await go('GET', '/api/donnees')).j.trades.length, 0);
+{ const o = crypto.randomUUID(); await go('PUT', '/api/trades/' + o, { ...T, resu: 'ouvert' }); assert.equal((await go('DELETE', '/api/trades/' + o)).s, 200); assert.deepEqual((await go('GET', '/api/donnees')).j.trades.map(t => t.pnl), [65]) }
 env.MOT_DE_PASSE = 'un-autre-mot-de-passe'; assert.equal((await go('GET', '/api/donnees')).s, 401);
 { const a = ck, k = await go('POST', '/api/connexion', { motDePasse: env.MOT_DE_PASSE }); ck = k.r.headers.get('set-cookie').split(';')[0]; assert.equal((await etat()).claude.cle, null, 'clé lisible avec un autre mot de passe'); ck = a }
 env.MOT_DE_PASSE = 'mot-de-passe-de-test';

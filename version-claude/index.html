@@ -128,6 +128,8 @@ const money=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{maximu
 const cls=n=>n>0?'win':n<0?'loss':'';
 const p2=n=>String(n).padStart(2,'0'), now=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
 const day=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
+// Un trade Réussi ou Perdant est définitif : ni modification, ni suppression.
+const fige=t=>t?.resu==='gagne'||t?.resu==='perdu';
 const closed=()=>trades.filter(t=>t.resu!=='ouvert');
 const src=id=>'/_blob/'+encodeURIComponent(id);
 const pic=id=>id?`<img src="${esc(src(id))}" data-zoom="${esc(src(id))}" alt="Graphique" loading="lazy">`:'<div></div>';
@@ -165,7 +167,10 @@ async function shrink(file){
   return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.85));
 }
 function showPhoto(u){if(u)$('drop').classList.remove('on');$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
-function resetCmp(){run++;ctl?.abort();sig='';avis=null;$('res').hidden=true;$('res').innerHTML=''}
+let confirme=false;
+const deconfirmer=()=>{if(!confirme)return;confirme=false;$('bSave').textContent=edit?'Enregistrer les changements':'Enregistrer le trade';$('fMsg').textContent=''};
+for(const e of['input','change'])$('p-trade').addEventListener(e,deconfirmer);
+function resetCmp(){deconfirmer();run++;ctl?.abort();sig='';avis=null;$('res').hidden=true;$('res').innerHTML=''}
 async function take(file){
   if(!file)return;
   try{const b=await shrink(file);resetCmp();photo=b;photoId=null;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=URL.createObjectURL(b);showPhoto(prevUrl)}
@@ -253,6 +258,10 @@ $('f').onsubmit=async e=>{
   const v=Object.fromEntries(F.map(i=>[i,$(i).value.trim()])),msg=$('fMsg');
   for(const i of['pnl']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
   if(v.resu==='ouvert')v.pnl=null;else if(v.pnl!==null)v.pnl=v.resu==='perdu'?-Math.abs(v.pnl):v.resu==='gagne'?Math.abs(v.pnl):v.pnl;
+  if(edit&&fige(trades.find(t=>t.id===edit))){clearForm();msg.textContent='Ce trade est déjà clôturé : il ne peut plus être modifié.';return}
+  if(fige(v)&&!v.pnl){msg.textContent=`Indiquez le montant ${v.resu==='gagne'?'gagné':'perdu'} : il ne pourra plus être ajouté ensuite.`;$('pnl').focus();return}
+  if(fige(v)&&!confirme){confirme=true;$('bSave').textContent=`Confirmer : ${RES[v.resu]} ${money(v.pnl)}`;msg.textContent='Vérifiez bien : une fois enregistré, ce trade ne pourra plus être modifié ni supprimé.';return}
+  confirme=false;
   const vieux=edit&&trades.find(t=>t.id===edit),jour=dateChoisie&&v.date||now().slice(0,10);
   v.date=vieux?.date?.slice(0,10)===jour?vieux.date:jour===now().slice(0,10)?now():jour+'T00:00';saving=true;gate();msg.textContent='Enregistrement…';let up=null;
   try{
@@ -271,7 +280,7 @@ $('f').onsubmit=async e=>{
   }finally{saving=false;gate()}
 };
 function load(id){
-  const t=trades.find(t=>t.id===id);if(!t)return;clearForm();edit=id;
+  const t=trades.find(t=>t.id===id);if(!t||fige(t))return;clearForm();edit=id;
   for(const i of F)poser(i,i==='pnl'&&typeof t.pnl==='number'?String(t.resu==='perdu'?Math.abs(t.pnl):t.pnl):t[i]??'');
   photoId=t.photo||null;showPhoto(photoId?src(photoId):'');
   $('fT').textContent='Modifier le trade';$('bSave').textContent='Enregistrer les changements';$('bCancel').hidden=false;$('fMsg').textContent='';tab('trade');scrollTo(0,0);
@@ -281,7 +290,7 @@ function load(id){
 const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return trades.filter(t=>(!cat||t.actif===cat)&&(!$('fu').value||t.ut===$('fu').value)&&(!r||t.resu===r)&&(!q||[t.actif,t.com].join(' ').toLowerCase().includes(q)))};
 function drawList(){
   const a=pool();
-  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t">${pic(t.photo)}<div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3><p class="mute">${esc(day(t.date))}</p>${t.com?`<p>${esc(t.com)}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}<div class="row"><button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button><button data-rm="${esc(t.id)}">Supprimer</button></div></div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
+  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t">${pic(t.photo)}<div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3><p class="mute">${esc(day(t.date))}</p>${t.com?`<p>${esc(t.com)}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}${fige(t)?'':`<div class="row"><button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button><button data-rm="${esc(t.id)}">Supprimer</button></div>`}</div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
     :`<div class="empty"><h3>${trades.length?'Aucun trade ne correspond':loaded?'Votre historique est vide':'Chargement…'}</h3>${loaded&&!trades.length?'<p>Commencez par saisir vos anciens trades avec leur photo : la comparaison devient utile à partir de quelques dizaines de trades clôturés.</p>':''}</div>`;
   $('more').hidden=a.length<=shown;
 }
@@ -290,7 +299,7 @@ $('more').onclick=()=>{shown+=40;drawList()};
 $('list').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;if(b.dataset.ed)return load(b.dataset.ed);
   if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Confirmer la suppression';b.classList.add('loss');setTimeout(()=>{if(b.isConnected&&!b.disabled){delete b.dataset.ok;b.textContent='Supprimer';b.classList.remove('loss')}},5000);return}
-  b.disabled=true;const t=trades.find(t=>t.id===b.dataset.rm);
+  b.disabled=true;const t=trades.find(t=>t.id===b.dataset.rm);if(fige(t))return drawList();
   try{await db.doc('trades/'+b.dataset.rm).delete();if(t?.photo)assets?.delete(t.photo).catch(()=>{});if(edit===b.dataset.rm)clearForm()}catch{b.disabled=false;b.textContent='Échec, réessayer'}
 };
 document.addEventListener('click',e=>{const z=e.target.dataset?.zoom;if(z){$('zImg').src=z;$('zoom').showModal()}});$('zClose').onclick=()=>$('zoom').close();
@@ -332,7 +341,7 @@ function drawBilan(){
   if(!a.length){$('bil').innerHTML='<div class="empty"><h3>Pas encore de trade clôturé</h3><p>La courbe de vos résultats apparaîtra ici.</p></div>';return}
   const gs=v.filter(t=>t.pnl>0),ps=v.filter(t=>t.pnl<0),sg=gs.reduce((s,t)=>s+t.pnl,0),sp=-ps.reduce((s,t)=>s+t.pnl,0);
   const cap=typeof rules.capital==='number'?rules.capital:0,sans=a.length-v.length;
-  $('bil').innerHTML=`<div class="per">${[['semaine','Cette semaine'],['mois','Ce mois-ci'],['annee','Cette année']].map(([k,x])=>{const w=dans(v,periode(k)),n=somme(w);return `<article><span class="mute">${x}</span><b class="${cls(n)}">${etatDe(w,n)}${w.length?'<br>'+esc(money(n)):''}</b><span class="mute">${w.length?`${w.length} trade${w.length>1?'s':''} · gains ${esc(money(somme(w.filter(t=>t.pnl>0))))} · pertes ${esc(money(somme(w.filter(t=>t.pnl<0))))}`:'Rien à compter'}</span></article>`}).join('')}</div>${sans?`<p class="mute" style="margin-top:10px">${sans} trade${sans>1?'s clôturés sans montant ne sont pas comptés':' clôturé sans montant n’est pas compté'}. Ajoutez le gain ou la perte dans l’historique.</p>`:''}${historiques(v)}${v.length>1?`<h3 style="margin-top:34px">${cap?'Évolution du capital':'Résultat cumulé'}</h3>`+'<svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p>`;
+  $('bil').innerHTML=`<div class="per">${[['semaine','Cette semaine'],['mois','Ce mois-ci'],['annee','Cette année']].map(([k,x])=>{const w=dans(v,periode(k)),n=somme(w);return `<article><span class="mute">${x}</span><b class="${cls(n)}">${etatDe(w,n)}${w.length?'<br>'+esc(money(n)):''}</b><span class="mute">${w.length?`${w.length} trade${w.length>1?'s':''} · gains ${esc(money(somme(w.filter(t=>t.pnl>0))))} · pertes ${esc(money(somme(w.filter(t=>t.pnl<0))))}`:'Rien à compter'}</span></article>`}).join('')}</div>${sans?`<p class="mute" style="margin-top:10px">${sans} trade${sans>1?'s clôturés sans montant ne sont pas comptés':' clôturé sans montant n’est pas compté'}.</p>`:''}${historiques(v)}${v.length>1?`<h3 style="margin-top:34px">${cap?'Évolution du capital':'Résultat cumulé'}</h3>`+'<svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p>`;
   const el=$('curve');if(!el)return;const W=el.clientWidth,H=260;if(!W)return;
   let s=cap;const y=[cap,...v.map(t=>s+=t.pnl)],lo=Math.min(...y),hi=Math.max(...y),Y=n=>18+(hi-n)/((hi-lo)||1)*(H-36),X=i=>4+i/(y.length-1)*(W-8);
   el.setAttribute('viewBox',`0 0 ${W} ${H}`);

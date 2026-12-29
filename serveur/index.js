@@ -61,6 +61,8 @@ function trade(t) {
     avis: t.avis ? { titre: texte(t.avis.titre, 60), n: nombre(t.avis.n), taux: nombre(t.avis.taux) } : null,
   };
 }
+// Réussi ou Perdant : le trade est définitif
+const MODIFIABLE = "json_extract(trades.doc, '$.resu') not in ('gagne', 'perdu')";
 const borne = (v, a, b) => { if (!Number.isInteger(v) || v < a || v > b) throw new Erreur('requete'); return v };
 
 // Réglages de l'IA. Les clés API sont chiffrées avec une clé tirée du mot de passe et ne ressortent jamais du serveur.
@@ -101,7 +103,7 @@ async function api(req, env, url) {
   if (quoi === 'trades' && UUID.test(id || '')) {
     if (m === 'PUT') {
       const d = trade(await req.json().catch(() => null));
-      await B.prepare('insert into trades (id, date, doc) values (?1, ?2, ?3) on conflict (id) do update set date = ?2, doc = ?3').bind(id, d.date, JSON.stringify(d)).run();
+      if (!await B.prepare(`insert into trades (id, date, doc) values (?1, ?2, ?3) on conflict (id) do update set date = ?2, doc = ?3 where ${MODIFIABLE} returning id`).bind(id, d.date, JSON.stringify(d)).first()) throw new Erreur('verrouille', 409);
       return json({ ok: true });
     }
     if (m === 'PATCH') { // description du graphique
@@ -109,7 +111,11 @@ async function api(req, env, url) {
       await B.prepare("update trades set doc = json_set(doc, '$.sig', ?) where id = ?").bind(texte(sig, 700), id).run();
       return json({ ok: true });
     }
-    if (m === 'DELETE') { await B.prepare('delete from trades where id = ?').bind(id).run(); return json({ ok: true }) }
+    if (m === 'DELETE') {
+      await B.prepare(`delete from trades where id = ? and ${MODIFIABLE}`).bind(id).run();
+      if (await B.prepare('select 1 as ok from trades where id = ?').bind(id).first()) throw new Erreur('verrouille', 409);
+      return json({ ok: true });
+    }
   }
   if (m === 'PUT' && quoi === 'regles') {
     const r = await req.json().catch(() => ({}));

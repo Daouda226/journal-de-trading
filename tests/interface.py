@@ -35,16 +35,20 @@ with sync_playwright() as p:
             assert '3 réussis sur 5' in g.inner_text('#verdict'), g.inner_text('#verdict')
             a = etat()['appels']; assert '[5]' in a[1]['t'] and '[6]' not in a[1]['t'], 'autre devise ou unité comparée'; assert 'XAU' not in g.inner_text('#res'); assert [x['n'] for x in a] == [1, 1, 5]; assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
             attendre(g, "document.querySelector('.m img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'{nom}1.png'), full_page=True)
-            g.select_option('#actif', 'autre'); g.fill('#autre', 'gbpusd'); J = g.evaluate("new Date().toLocaleDateString('sv')"); assert g.input_value('#date') == J and g.locator('#strat,#entree,#sl,#tp').count() == 0; g.select_option('#resu', 'perdu'); g.fill('#pnl', '30,5'); g.click('#bSave'); attendre(g, "k1.textContent==='10'")
+            g.select_option('#actif', 'autre'); g.fill('#autre', 'gbpusd'); J = g.evaluate("new Date().toLocaleDateString('sv')"); assert g.input_value('#date') == J and g.locator('#strat,#entree,#sl,#tp').count() == 0; g.select_option('#resu', 'perdu'); g.click('#bSave'); assert 'montant perdu' in g.inner_text('#fMsg')
+            g.fill('#pnl', '31'); g.click('#bSave'); assert 'Confirmer : Perdant' in g.inner_text('#bSave') and len(etat()['trades']) == 9; g.fill('#pnl', '30,5'); assert g.inner_text('#bSave') == 'Enregistrer le trade'
+            g.click('#bSave'); g.click('#bSave'); attendre(g, "k1.textContent==='10'")
             assert any(t['actif'] == 'GBP/USD' and t['date'][:10] == J and t['pnl'] == -30.5 and t['photo'] and not t['avis'] for t in etat()['trades']) and etat()['photos'] == 10
             g.select_option('#actif', 'USD/JPY'); g.select_option('#ut', 'H4'); g.click('#bSave'); assert 'obligatoire' in g.inner_text('#fMsg') and len(etat()['trades']) == 10 and g.input_value('#ut') == 'H4', 'enregistré sans photo'
             g.select_option('#actif', 'EUR/JPY'); g.select_option('#ut', 'M15'); g.fill('#date', '2026-11-03'); g.reload(); attendre(g, "k1.textContent==='10'&&actif.value==='EUR/JPY'&&ut.value==='M15'&&date.value==='2026-11-03'")
             g.click('#t-histo'); assert 'Entrée après confirmation' in g.inner_text('#list'); assert g.inner_text('#cats').split('\n') == ['Toutes (10)', 'EUR/USD (7)', 'XAU/USD (2)', 'GBP/USD (1)'], g.inner_text('#cats'); g.click('[data-cat="XAU/USD"]'); assert g.locator('#list .t').count() == 2; attendre(g, "document.querySelector('#list img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'{nom}4.png')); g.click('[data-cat=""]'); g.select_option('#fu', 'M5'); assert g.locator('#list .t').count() == 1; g.select_option('#fu', '')
-            g.click('[data-ed]'); attendre(g, "prev.naturalWidth>0"); g.fill('#com', 'modifié'); D = g.input_value('#date'); g.click('#bSave'); attendre(g, "fMsg.textContent==='Trade enregistré.'"); assert len(etat()['trades']) == 10 and any(t['com'] == 'modifié' and t['date'][:10] == D for t in etat()['trades']) and g.input_value('#date') == J;
+            assert g.locator('[data-ed],[data-rm]').count() == 0, 'trade clôturé modifiable'
+            g.click('#t-trade'); g.set_input_files('#pick', str(SORTIE / 'c.jpg')); attendre(g, "prev.naturalWidth>0"); g.fill('#date', J); g.click('#bSave'); attendre(g, "k4.textContent==='1'"); assert etat()['photos'] == 11
+            g.click('#t-histo'); assert g.locator('[data-ed]').count() == 1; g.click('[data-ed]'); attendre(g, "prev.naturalWidth>0"); g.fill('#com', 'modifié'); g.click('#bSave'); attendre(g, "fMsg.textContent==='Trade enregistré.'"); assert len(etat()['trades']) == 11 and any(t['com'] == 'modifié' and t['date'][:10] == J for t in etat()['trades'])
             g.click('#t-histo')
             with g.expect_download() as f: g.click('#bCsv')
             assert '"XAU/USD"' in Path(f.value.path()).read_text(encoding='utf-8')
-            g.click('[data-rm]'); g.click('[data-rm]'); attendre(g, "k1.textContent==='9'"); g.wait_for_timeout(200); assert etat()['photos'] == 9
+            g.click('[data-rm]'); g.click('[data-rm]'); attendre(g, "k4.textContent==='0'"); g.wait_for_timeout(200); assert etat()['photos'] == 10 and len(etat()['trades']) == 10
             g.click('#t-bilan'); assert g.is_visible('#curve') and 'Réussite par' not in g.inner_text('#p-bilan')
             T = [(t['date'][:10], t['pnl']) for t in etat()['trades'] if t['pnl'] is not None]; net = sum(x for _, x in T); fr = lambda n: ('+' if n > 0 else '−' if n < 0 else '') + f'{abs(n):.2f}'.rstrip('0').rstrip('.').replace('.', ',') + ' $'
             N = lambda s: s.replace('\u202f', '').replace('\xa0', ' '); from datetime import date, timedelta; A = date.today(); lundi = str(A - timedelta(A.weekday()))
@@ -55,11 +59,11 @@ with sync_playwright() as p:
             g.click('[data-per=tout]'); assert 'Entrée après confirmation' not in g.inner_text('#p-bilan'); tot = [N(x) for x in g.locator('.gp.tot').all_inner_texts()]; assert fr(sum(x for _, x in T if x > 0)) in tot[0] and fr(sum(x for _, x in T if x < 0)) in tot[1], tot
             g.click('[data-per=mois]'); g.click('[data-va="1"]'); assert 'novembre' in g.inner_text('.nav').lower() or A.month != 12; g.click('[data-va="-1"]'); assert g.is_disabled('[data-va="-1"]')
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'bilan : la page déborde'; g.screenshot(path=str(SORTIE / f'{nom}5.png'), full_page=True)
-            g.reload(); attendre(g, "k1.textContent==='9'"); g.click('#t-bilan'); assert g.input_value('#capital') == '1000'
+            g.reload(); attendre(g, "k1.textContent==='10'"); g.click('#t-bilan'); assert g.input_value('#capital') == '1000'
             g.click('#t-regl'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'la page déborde'
-            g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='9'"); assert g.is_disabled('#bSave')
-            etat('?panne=0'); g.reload(); attendre(g, "note.hidden&&k1.textContent==='9'"); g.click('#bOut'); g.wait_for_selector('#login')
+            g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='10'"); assert g.is_disabled('#bSave')
+            etat('?panne=0'); g.reload(); attendre(g, "note.hidden&&k1.textContent==='10'"); g.click('#bOut'); g.wait_for_selector('#login')
             assert not g.evaluate("Object.keys(localStorage).some(k=>k.startsWith('journal:'))"); g.reload(); g.wait_for_selector('#login'); g.screenshot(path=str(SORTIE / f'{nom}2.png'))
         finally: s.terminate(); s.wait()
     nav.close()

@@ -65,6 +65,10 @@ Photos : 1 Go au total et 1 000 enregistrements par jour. Si une limite est atte
 - Changer `MOT_DE_PASSE` déconnecte tous les appareils et oblige à saisir de nouveau les clés API.
 - Dix essais de mot de passe par heure au maximum pour une même connexion Internet.
 
+## Trades définitifs
+
+Un trade enregistré comme Réussi ou Perdant ne peut plus être modifié ni supprimé, même par l'API du serveur. L'application demande une confirmation avant. Les trades En cours ou Neutre restent modifiables.
+
 ## Calcul de l'avis
 
 1. L'IA décrit le nouveau graphique et le compare aux descriptions des 150 derniers trades clôturés de la même devise, de la même unité de temps et du même sens. Une photo EUR/USD en H1 n'est comparée qu'à des photos EUR/USD en H1.
