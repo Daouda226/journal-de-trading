@@ -1,59 +1,61 @@
 # Journal de trading
 
-Application hybride pour enregistrer ses trades avec la photo du graphique, puis comparer un nouveau graphique aux anciens. Le même code sert de site web et d'application installée sur Android (PWA).
+Application pour enregistrer ses trades avec la photo du graphique, puis comparer un nouveau graphique aux anciens. Site web et application Android (APK), avec les mêmes données.
 
-| Partie | Technologie | Hébergement |
-| --- | --- | --- |
-| Interface (`public/`) | HTML, CSS, JavaScript, sans compilation | Cloudflare Pages, gratuit |
-| Trades, compte, photos | PostgreSQL, Auth et Storage | Supabase, gratuit |
-| Comparaison (`supabase/functions/analyse`) | Fonction serveur et API Claude | Supabase, plus crédit API Claude payant |
+| Partie | Service |
+| --- | --- |
+| Site et serveur (`public/`, `serveur/`) | Cloudflare Workers |
+| Trades et règles | Cloudflare D1 |
+| Photos | Cloudflare R2 |
+| Comparaison | API Claude (crédit payant) |
+| Fabrication de l'APK (`android/`) | GitHub Actions |
 
-## Mise en ligne
+Les noms des menus ci-dessous peuvent changer légèrement.
 
-Les noms des menus peuvent changer légèrement.
+## 1. Mettre le site en ligne
 
-### 1. Base de données (Supabase)
+1. Envoyez ce dépôt sur GitHub, en **privé**.
+2. Sur https://dash.cloudflare.com, ouvrez **R2** et activez-le. Cloudflare demande un moyen de paiement, même pour l'offre gratuite.
+3. Ouvrez **Workers & Pages**, créez une application à partir de votre dépôt GitHub et gardez le nom `journal-de-trading`. Commande de build : vide. Commande de déploiement : `npx wrangler deploy`.
+4. Déployez. La base D1 et le dossier R2 sont créés automatiquement.
+5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez ces valeurs de type **Secret** :
+   - `MOT_DE_PASSE` : votre mot de passe pour ouvrir l'application, 12 caractères minimum ;
+   - `ANTHROPIC_API_KEY` : votre clé API Claude, créée sur https://platform.claude.com. Sans elle, tout marche sauf la comparaison.
+6. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`, et connectez-vous.
 
-1. Créez un projet sur https://supabase.com avec l'offre gratuite.
-2. Ouvrez **SQL Editor**, collez tout le contenu de `supabase/migrations/20261229000000_journal.sql`, puis cliquez sur **Run**. Une seule fois suffit.
-3. Dans **Authentication > Users**, choisissez **Add user > Create new user**. Saisissez votre e-mail et un mot de passe solide, et cochez la confirmation automatique.
-4. Dans **Authentication > Sign In / Providers**, désactivez **Allow new users to sign up**. Vous serez ainsi le seul utilisateur.
+Si le déploiement ne crée pas la base ou le dossier, créez-les dans le tableau de bord avec les noms écrits dans `wrangler.jsonc`, ajoutez `"database_id"` à côté de `"database_name"`, puis redéployez.
 
-### 2. Comparaison (API Claude)
+## 2. Fabriquer l'APK
 
-1. Sur https://platform.claude.com, ajoutez du crédit et créez une clé API. Fixez-y aussi une limite de dépense.
-2. Dans Supabase, ouvrez **Edge Functions > Secrets** et ajoutez `ANTHROPIC_API_KEY` avec votre clé.
-3. Dans **Edge Functions**, créez une fonction dans l'éditeur en ligne, nommée exactement `analyse`. Collez le contenu de `supabase/functions/analyse/index.ts` et déployez. Laissez la vérification JWT activée.
-
-Secrets facultatifs : `LIMITE_JOUR` (60 appels par jour par défaut ; une comparaison en utilise 2 ou 3) et `MODELE` (`claude-sonnet-5-6` par défaut).
-
-Sans cette étape, tout fonctionne sauf la comparaison.
-
-### 3. Relier l'interface
-
-Dans Supabase, copiez l'adresse du projet et la clé **publishable** (Settings > API Keys) dans `public/config.js`. Ces deux valeurs sont publiques, les règles de la base protègent les données.
-
-Ne mettez jamais dans ce dépôt la clé API Claude ni une clé `sb_secret_…`.
+À faire une seule fois, sur votre Mac, dans le dossier du projet :
 
 ```
-git add public/config.js
-git commit -m "Configuration Supabase"
-git push
+bash android/creer-cle.sh
 ```
 
-### 4. Mettre le site en ligne (Cloudflare Pages)
+Ce script crée la clé de signature dans `~/journal-cle-android`. **Gardez une copie de ce dossier** : sans cette clé, une nouvelle version de l'APK ne pourra pas remplacer l'ancienne.
 
-1. Sur https://dash.cloudflare.com, ouvrez **Workers & Pages**, créez un projet **Pages** et reliez ce dépôt GitHub.
-2. Framework : aucun. Commande de build : vide. Dossier de sortie : `public`.
-3. Déployez. Chaque `git push` mettra ensuite le site à jour.
+1. Sur GitHub, dans **Settings > Secrets and variables > Actions**, ajoutez deux secrets. Ces commandes copient chaque valeur :
+   - `CLE_ANDROID` : `pbcopy < ~/journal-cle-android/cle-base64.txt`
+   - `MOT_DE_PASSE_CLE` : `pbcopy < ~/journal-cle-android/mot-de-passe.txt`
+2. Dans Cloudflare, ajoutez le secret `EMPREINTE_APK` : `pbcopy < ~/journal-cle-android/empreinte.txt`
+3. Sur GitHub, ouvrez **Actions > Fabriquer l'APK > Run workflow** et saisissez l'adresse du site.
+4. À la fin, téléchargez `journal-de-trading-apk`. C'est un zip qui contient `journal-de-trading.apk`.
+5. Envoyez l'APK sur le téléphone, ouvrez-le et autorisez l'installation depuis cette source.
 
-### 5. Installer sur Android
+L'APK affiche le site en plein écran avec le moteur de Chrome, qui doit être installé. Quand le site change, l'application suit : inutile de refaire l'APK, sauf si l'adresse change. Si une barre d'adresse apparaît, vérifiez `EMPREINTE_APK`.
 
-Ouvrez l'adresse du site dans Chrome, connectez-vous, puis touchez **Installer** ou le menu ⋮ > **Ajouter à l'écran d'accueil**.
+## Réglages facultatifs
 
-## Hors connexion
+- `LIMITE_JOUR` : appels à Claude par jour, 60 par défaut. Une comparaison en utilise 2 ou 3.
+- `MODELE` : `claude-sonnet-5-6` par défaut.
 
-L'application s'ouvre et affiche la dernière copie des trades, sans les photos. L'enregistrement et la comparaison demandent Internet.
+## Sécurité
+
+- Ne mettez aucun mot de passe ni clé dans le dépôt.
+- Les photos ne sont lisibles qu'une fois connecté.
+- Changer `MOT_DE_PASSE` déconnecte tous les appareils.
+- Dix essais de mot de passe par heure au maximum pour une même connexion Internet.
 
 ## Calcul de l'avis
 
@@ -63,19 +65,18 @@ L'application s'ouvre et affiche la dernière copie des trades, sans les photos.
 
 Cet avis résume des trades passés. Il ne prédit pas le marché et n'est pas un conseil financier.
 
-## Sauvegarde
+## Hors connexion et sauvegarde
 
-L'export CSV copie les trades, sans les photos. Pour les photos, téléchargez de temps en temps le dossier `graphiques` depuis Supabase Storage.
+Sans Internet, l'application affiche la dernière copie des trades. L'enregistrement et la comparaison demandent une connexion. L'export CSV copie les trades, sans les photos.
 
 ## Tests
 
-```
-node tests/fonction.mjs
-python3 tests/interface.py
-psql -v ON_ERROR_STOP=1 -f tests/base.sql
-```
+Node 22 ou plus récent ; Python, Playwright et Pillow pour l'interface.
 
-Le test SQL se lance sur un PostgreSQL vide, jamais sur votre base Supabase.
+```
+node tests/serveur.mjs
+python3 tests/interface.py
+```
 
 ## Première version
 

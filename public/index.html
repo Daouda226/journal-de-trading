@@ -64,7 +64,7 @@ textarea{min-height:90px;resize:vertical}
 </style>
 <main class="w">
 <section id="p-login" hidden><h2>Connexion</h2><form id="login" style="grid-template-columns:minmax(0,380px);margin-top:18px">
-<label>Adresse e-mail<input id="mail" type="email" autocomplete="username" required></label>
+<input type="text" name="username" autocomplete="username" value="journal" hidden>
 <label>Mot de passe<input id="mdp" type="password" autocomplete="current-password" required></label>
 <div><button class="main" id="bIn">Se connecter</button></div><p class="mute" id="inMsg" role="status"></p></form></section>
 <section id="p-trade" hidden><h2 id="fT">Nouveau trade</h2>
@@ -119,8 +119,6 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 </main>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="config.js"></script>
 <script src="backend.js"></script>
 <script src="app.js"></script>
 </body></html>

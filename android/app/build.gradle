@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' version '8.9.1' }
+
+// Valeurs fournies par GitHub Actions
+def hote = System.getenv('HOTE') ?: 'exemple.workers.dev'
+def cle = System.getenv('FICHIER_CLE')
+
+android {
+    namespace 'app.journal.trading'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.journal.trading'
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv('NUMERO') ?: '1') as int)
+        versionName "1.${versionCode}"
+        manifestPlaceholders = [hote: hote]
+        resValue 'string', 'liens', ('[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://' + hote + '"}}]').replace('"', '\\"')
+    }
+    signingConfigs {
+        if (cle) perso {
+            storeFile file(cle); storeType 'pkcs12'; keyAlias 'journal'
+            storePassword System.getenv('MOT_DE_PASSE_CLE'); keyPassword System.getenv('MOT_DE_PASSE_CLE')
+        }
+    }
+    buildTypes { release { if (cle) signingConfig signingConfigs.perso } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0' }

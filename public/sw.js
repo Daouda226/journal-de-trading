@@ -1,12 +1,11 @@
-// Garde l'interface disponible hors connexion. Les données et photos Supabase ne passent jamais par ce cache.
-const CACHE = 'journal-v1';
-const LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
-const BASE = ['/', '/app.js', '/backend.js', '/config.js', '/manifest.webmanifest', '/icone-192.png', LIB];
+// Garde l'interface disponible hors connexion. Les données et photos ne passent jamais par ce cache.
+const CACHE = 'journal-v2';
+const BASE = ['/', '/app.js', '/backend.js', '/manifest.webmanifest', '/icone-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== 'GET' || !(u.origin === location.origin || r.url === LIB)) return;
+  if (r.method !== 'GET' || u.origin !== location.origin || /^\/(api|\.well-known)\//.test(u.pathname)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     try {

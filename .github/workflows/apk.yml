@@ -1,0 +1,37 @@
+name: Fabriquer l'APK
+on:
+  workflow_dispatch:
+    inputs:
+      adresse:
+        description: "Adresse du site, par exemple https://journal-de-trading.votre-nom.workers.dev"
+        required: true
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      - name: Compiler et signer
+        working-directory: android
+        env:
+          ADRESSE: ${{ inputs.adresse }}
+          CLE_ANDROID: ${{ secrets.CLE_ANDROID }}
+          MOT_DE_PASSE_CLE: ${{ secrets.MOT_DE_PASSE_CLE }}
+          NUMERO: ${{ github.run_number }}
+          FICHIER_CLE: ${{ runner.temp }}/cle.p12
+        run: |
+          [ -n "$CLE_ANDROID" ] && [ -n "$MOT_DE_PASSE_CLE" ] || { echo "::error::Ajoutez les secrets CLE_ANDROID et MOT_DE_PASSE_CLE (voir README)."; exit 1; }
+          HOTE=$(printf '%s' "$ADRESSE" | tr -d ' ' | sed -E 's#^https?://##; s#/.*$##')
+          [[ "$HOTE" =~ ^[a-z0-9.-]+\.[a-z]+$ ]] || { echo "::error::Adresse invalide."; exit 1; }
+          export HOTE
+          printf '%s' "$CLE_ANDROID" | base64 -d > "$FICHIER_CLE"
+          gradle --no-daemon assembleRelease
+          mv app/build/outputs/apk/release/app-release.apk journal-de-trading.apk
+          rm "$FICHIER_CLE"
+      - uses: actions/upload-artifact@v4
+        with: { name: journal-de-trading-apk, path: android/journal-de-trading.apk }
