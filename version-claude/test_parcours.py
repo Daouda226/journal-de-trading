@@ -32,7 +32,7 @@ with sync_playwright() as p:
         def r(route):
             u=route.request.url
             if '/_blob/' in u: route.fulfill(body=chart(u),content_type='image/png')
-            elif 'app.test' in u: route.fulfill(body=(ICI.parent/'index.html').read_text(encoding='utf-8'),content_type='text/html')
+            elif 'app.test' in u: route.fulfill(body=(ICI/'index.html').read_text(encoding='utf-8'),content_type='text/html')
             else: route.fulfill(body='',content_type='text/css')
         g.route('**/*',r);g.add_init_script('window.SEED='+json.dumps(seed)+';'+MOCK);g.goto('https://app.test/');g.wait_for_timeout(400)
         g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.click('#bCmp');g.wait_for_selector('#verdict')

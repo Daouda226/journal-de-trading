@@ -1,0 +1,231 @@
+{
+const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const F=['actif','sens','ut','strat','entree','sl','tp','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
+const B=window.Backend,imgMax=5,CLE='journal:';
+let enLigne=false,uid=null,trades=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
+const blobs=new Map();
+const num=v=>{const n=parseFloat(String(v??'').replace(/[\s\u202f]/g,'').replace(',','.'));return Number.isFinite(n)?n:null};
+const money=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+rules.dev;
+const cls=n=>n>0?'win':n<0?'loss':'';
+const p2=n=>String(n).padStart(2,'0'), now=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
+const day=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleString('fr-FR',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})};
+const closed=()=>trades.filter(t=>t.resu!=='ouvert');
+const pic=id=>id?`<img data-p="${esc(id)}" alt="Graphique">`:'<div></div>';
+async function photos(el){const a=[...el.querySelectorAll('img[data-p]:not([src])')];if(!a.length||!enLigne)return;try{const m=await B.liens(a.map(i=>i.dataset.p));for(const i of a){const u=m.get(i.dataset.p);if(u)i.src=u}}catch{}}
+const say=t=>{$('note').hidden=!t;$('noteT').textContent=t||''};
+// Taux de réussite : les trades neutres ne comptent ni comme gagnés ni comme perdus.
+const stats=a=>{const g=a.filter(t=>t.resu==='gagne').length,p=a.filter(t=>t.resu==='perdu').length,v=a.filter(t=>typeof t.pnl==='number');return{g,p,n:g+p,rate:g+p?Math.round(g/(g+p)*100):null,sum:v.reduce((s,t)=>s+t.pnl,0),nv:v.length}};
+
+function tab(n){for(const x of['trade','histo','bilan']){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if(n==='bilan')drawBilan()}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+
+// Photo
+async function shrink(file){
+  const im=await createImageBitmap(file),k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.85));
+}
+function showPhoto(u){$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
+function resetCmp(){run++;ctl?.abort();sig='';avis=null;$('res').hidden=true;$('res').innerHTML=''}
+async function take(file){
+  if(!file)return;
+  try{const b=await shrink(file);resetCmp();photo=b;photoId=null;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=URL.createObjectURL(b);showPhoto(prevUrl)}
+  catch{$('cmpT').textContent='Cette image ne peut pas être lue. Essayez une capture en JPG ou PNG.'}
+}
+$('bCam').onclick=()=>$('cam').click();$('bPick').onclick=()=>$('pick').click();
+for(const i of['cam','pick'])$(i).onchange=e=>{take(e.target.files[0]);e.target.value=''};
+$('bClr').onclick=()=>{resetCmp();photo=photoId=null;showPhoto('')};
+addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f&&!$('p-trade').hidden){e.preventDefault();take(f)}});
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('on')};$('drop').ondragleave=()=>$('drop').classList.remove('on');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('on');take(e.dataTransfer.files[0])};
+$('sens').addEventListener('change',()=>{if(avis||ctl){const s=sig;resetCmp();sig=s;gate()}});
+
+// Relit une ancienne photo pour la montrer à Claude ; null si le navigateur le refuse.
+async function past(id){
+  if(blobs.has(id))return blobs.get(id);
+  const b=await B.photo(id).catch(()=>null);
+  if(b)blobs.set(id,b);return b;
+}
+
+// Comparaison
+function gate(){
+  const has=!!(photo||photoId);$('bCmp').disabled=!(has&&enLigne&&loaded)||!!ctl;$('bSave').disabled=!enLigne||!loaded||saving;$('bRules').disabled=!enLigne||!loaded;
+  if(!ctl&&!avis)$('cmpT').textContent=!enLigne?'Connexion Internet nécessaire pour comparer et enregistrer.':!has?'Ajoutez une photo pour lancer la comparaison.':'Claude cherche les trades semblables sans connaître leur résultat.';
+}
+const ERR={limite:'Limite d’analyses du jour atteinte. Réessayez demain.',occupe:'Claude est très sollicité. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API Claude est absente ou refusée. Vérifiez le secret ANTHROPIC_API_KEY dans Supabase.',fonction:'La fonction « analyse » n’est pas installée dans Supabase.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'Claude n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
+async function describeMissing(signal){
+  const a=[];
+  for(const t of closed().filter(t=>t.photo&&!t.sig&&t.id!==edit).slice(0,imgMax)){const b=await past(t.photo);if(b)a.push([t,b])}
+  if(!a.length)return;
+  const out=(await B.analyse('decrire',a.map(x=>x[1]),{},signal)).descriptions;
+  if(!Array.isArray(out)||out.length!==a.length)return;
+  for(let i=0;i<a.length;i++){const s=String(out[i]).slice(0,700);a[i][0].sig=s;await B.enregistrer(a[i][0].id,{sig:s})}
+}
+$('bStop').onclick=()=>ctl?.abort();
+$('bCmp').onclick=async()=>{
+  resetCmp();const me=++run,c=ctl=new AbortController(),sens=$('sens').value;
+  gate();$('bStop').hidden=false;const st=t=>{if(me===run)$('cmpT').textContent=t};
+  try{
+    st('Lecture du graphique…');
+    const img=photo||await past(photoId);if(!img)throw{code:'image'};
+    await describeMissing(c.signal);
+    const cand=closed().filter(t=>t.sig&&t.sens===sens&&t.id!==edit).slice(0,150);
+    st(`Recherche parmi ${cand.length} trade${cand.length>1?'s':''} à ${sens==='achat'?'l’achat':'la vente'}…`);
+    const r=await B.analyse('chercher',[img],{candidats:cand.map(t=>t.sig)},c.signal);
+    if(me!==run)return;
+    if(!r||r.lisible===false)throw{code:'illisible'};
+    sig=String(r.description||'').slice(0,700);
+    const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i)).map(x=>({t:cand[x.i],s:Math.max(0,Math.min(100,Math.round(+x.score))),why:String(x.raison||''),eye:false})).sort((a,b)=>b.s-a.s);
+    // Deuxième regard, image contre image, sur les plus proches
+    const top=[];for(const x of m.slice(0,Math.min(4,imgMax-1))){const b=x.t.photo&&await past(x.t.photo);if(b)top.push([x,b])}
+    if(top.length){
+      st('Vérification visuelle des plus proches…');
+      const v=(await B.analyse('verifier',[img,...top.map(x=>x[1])],{},c.signal)).comparaisons;
+      if(Array.isArray(v))for(const y of v){const x=top[y?.n-1]?.[0];if(x&&Number.isFinite(+y.score)){x.s=Math.max(0,Math.min(100,Math.round(+y.score)));x.why=String(y.commun||'')+(y.difference?' Différence : '+y.difference:'');x.eye=true}}
+    }
+    if(me!==run)return;
+    verdict(m.sort((a,b)=>b.s-a.s),cand.length);st('Comparaison terminée.');
+  }catch(e){if(me===run)st(e?.code==='illisible'?'Claude ne reconnaît pas de graphique lisible. Reprenez la photo de face, sans reflet.':ERR[e?.code]||'La comparaison a échoué. Réessayez.')}
+  finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
+};
+function verdict(m,total){
+  const k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t));let c='',h,p;
+  const base=s.n?`${s.g} réussi${s.g>1?'s':''} sur ${s.n} trade${s.n>1?'s':''} semblable${s.n>1?'s':''} (${s.rate} %)${s.nv?`, résultat cumulé ${money(s.sum)}`:''}.`:'';
+  if(s.n<rules.n){h='Pas assez d’historique';p=(base||`Aucun trade semblable parmi ${total} comparé${total>1?'s':''}.`)+` Votre règle en demande ${rules.n}. Aucune décision ne peut s’appuyer sur ces données.`}
+  else if(s.rate>=rules.win&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p=base+' Entrée possible selon votre plan, si votre stop et votre risque sont fixés.'}
+  else{c='no';h='À éviter selon vos règles';p=base+(s.rate<rules.win?` Votre seuil est de ${rules.win} %.`:' Ces trades ne vous ont pas rapporté au total.')}
+  avis={titre:h,n:s.n,taux:s.rate};
+  $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p></div><p class="mute" style="margin-top:8px">Calculé sur vos trades passés. Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>${m.length?'<h3 style="margin-top:20px">Trades les plus proches</h3>':''}${m.slice(0,6).map(x=>`<div class="m">${pic(x.t.photo)}<div><b>${x.s} % · ${esc(x.t.actif)}</b> <span class="${x.t.resu==='gagne'?'win':x.t.resu==='perdu'?'loss':''}">${RES[x.t.resu]||''}${typeof x.t.pnl==='number'?' '+esc(money(x.t.pnl)):''}</span><div class="bar"><i style="width:${x.s}%"></i></div><p>${esc(x.why)}</p><p class="mute">${esc(day(x.t.date))}${x.eye?'':' · comparé d’après la description'}${x.s<rules.sim?' · sous votre seuil, non compté':''}</p>${x.t.com?`<p class="mute">Votre note : ${esc(x.t.com)}</p>`:''}</div></div>`).join('')}`;
+  $('res').hidden=false;photos($('res'));
+}
+
+// Enregistrement
+function clearForm(){edit=null;$('f').reset();resetCmp();photo=photoId=null;showPhoto('');$('fT').textContent='Nouveau trade';$('bSave').textContent='Enregistrer le trade';$('bCancel').hidden=true;try{sessionStorage.removeItem(CLE+'brouillon')}catch{}}
+$('bCancel').onclick=()=>{clearForm();$('fMsg').textContent=''};
+$('f').onsubmit=async e=>{
+  e.preventDefault();if(saving||!enLigne||!loaded)return;
+  const v=Object.fromEntries(F.map(i=>[i,$(i).value.trim()])),msg=$('fMsg');
+  for(const i of['entree','sl','tp','pnl']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
+  if(v.resu==='ouvert')v.pnl=null;else if(v.pnl!==null)v.pnl=v.resu==='perdu'?-Math.abs(v.pnl):v.resu==='gagne'?Math.abs(v.pnl):v.pnl;
+  v.date=v.date||now();saving=true;gate();msg.textContent='Enregistrement…';let up=null;
+  try{
+    const old=edit&&trades.find(t=>t.id===edit);
+    if(photo){up=await B.envoyerPhoto(photo)}
+    const id=up||photoId||null,same=old&&old.photo===id;
+    const doc={...v,photo:id,sig:sig||(same?old.sig||'':''),avis:avis||(same?old.avis||null:null)};
+    await B.enregistrer(edit,doc);if(up)blobs.set(up,photo);
+    if(old?.photo&&old.photo!==id)B.supprimerPhoto(old.photo).catch(()=>{});
+    up=null;clearForm();msg.textContent='Trade enregistré.';await charger();
+  }catch(x){
+    if(up)B.supprimerPhoto(up).catch(()=>{});
+    msg.textContent='Le trade n’a pas été enregistré. Vérifiez votre connexion, puis réessayez.';
+  }finally{saving=false;gate()}
+};
+async function montrer(id){showPhoto('');if(!id)return;$('dropT').hidden=true;$('bClr').hidden=false;const u=await B.liens([id]).then(m=>m.get(id)).catch(()=>null);if(photoId===id&&u)showPhoto(u)}
+function load(id){
+  const t=trades.find(t=>t.id===id);if(!t)return;clearForm();edit=id;
+  for(const i of F)$(i).value=i==='pnl'&&typeof t.pnl==='number'?String(t.resu==='perdu'?Math.abs(t.pnl):t.pnl):t[i]??'';
+  photoId=t.photo||null;montrer(photoId);
+  $('fT').textContent='Modifier le trade';$('bSave').textContent='Enregistrer les changements';$('bCancel').hidden=false;$('fMsg').textContent='';tab('trade');scrollTo(0,0);
+}
+
+// Historique
+const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return trades.filter(t=>(!r||t.resu===r)&&(!q||[t.actif,t.strat,t.com].join(' ').toLowerCase().includes(q)))};
+function drawList(){
+  const a=pool();
+  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t">${pic(t.photo)}<div><h3>${esc(t.actif)} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3><p class="mute">${esc([day(t.date),t.strat].filter(Boolean).join(' · '))}</p>${t.entree!=null||t.sl!=null||t.tp!=null?`<p class="mute">Entrée ${esc(t.entree??'–')} · Stop ${esc(t.sl??'–')} · Objectif ${esc(t.tp??'–')}</p>`:''}${t.com?`<p>${esc(t.com)}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}<div class="row"><button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button><button data-rm="${esc(t.id)}">Supprimer</button></div></div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
+    :`<div class="empty"><h3>${trades.length?'Aucun trade ne correspond':loaded?'Votre historique est vide':'Chargement…'}</h3>${loaded&&!trades.length?'<p>Commencez par saisir vos anciens trades avec leur photo : la comparaison devient utile à partir de quelques dizaines de trades clôturés.</p>':''}</div>`;
+  $('more').hidden=a.length<=shown;photos($('list'));
+}
+$('q').oninput=$('fr').onchange=()=>{shown=40;drawList()};$('more').onclick=()=>{shown+=40;drawList()};
+$('list').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;if(b.dataset.ed)return load(b.dataset.ed);
+  if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Confirmer la suppression';b.classList.add('loss');setTimeout(()=>{if(b.isConnected&&!b.disabled){delete b.dataset.ok;b.textContent='Supprimer';b.classList.remove('loss')}},5000);return}
+  b.disabled=true;const t=trades.find(t=>t.id===b.dataset.rm);
+  try{await B.supprimer(b.dataset.rm);if(t?.photo)B.supprimerPhoto(t.photo).catch(()=>{});if(edit===b.dataset.rm)clearForm();await charger()}catch{b.disabled=false;b.textContent='Échec, réessayer'}
+};
+document.addEventListener('click',e=>{if(e.target.matches?.('img[data-p][src]')){$('zImg').src=e.target.src;$('zoom').showModal()}});$('zClose').onclick=()=>$('zoom').close();
+$('bCsv').onclick=()=>{
+  const c=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^-?[\d,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},k=['date','actif','sens','ut','strat','entree','sl','tp','resu','pnl','com'];
+  const texte='\ufeff'+[['Date','Actif','Sens','Unité','Stratégie','Entrée','Stop','Objectif','Résultat','Gain ou perte','Commentaires'].map(c).join(';'),...pool().map(t=>k.map(x=>c(x==='resu'?RES[t.resu]:typeof t[x]==='number'?String(t[x]).replace('.',','):t[x])).join(';'))].join('\r\n'),l=document.createElement('a');l.href=URL.createObjectURL(new Blob([texte],{type:'text/csv'}));l.download='journal-trading.csv';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),5000)
+};
+
+// Bilan
+const group=(key,title)=>{const g={};for(const t of closed())if(t[key])(g[t[key]]??=[]).push(t);const a=Object.entries(g).map(([k,v])=>[k,stats(v)]).filter(x=>x[1].n).sort((a,b)=>b[1].n-a[1].n).slice(0,8);return a.length?`<div><h3>${title}</h3>${a.map(([k,s])=>`<div class="h"><span>${esc(k)}</span><b>${s.rate} % de ${s.n}</b><div class="bar"><i style="width:${s.rate}%"></i></div>${s.nv?`<span class="${cls(s.sum)}">${esc(money(s.sum))}</span>`:''}</div>`).join('')}</div>`:''};
+function drawBilan(){
+  const a=closed(),v=a.filter(t=>typeof t.pnl==='number').sort((x,y)=>String(x.date).localeCompare(y.date));
+  if(!a.length){$('bil').innerHTML='<div class="empty"><h3>Pas encore de trade clôturé</h3><p>La courbe de vos résultats apparaîtra ici.</p></div>';return}
+  const gs=v.filter(t=>t.pnl>0),ps=v.filter(t=>t.pnl<0),sg=gs.reduce((s,t)=>s+t.pnl,0),sp=-ps.reduce((s,t)=>s+t.pnl,0);
+  $('bil').innerHTML=`${v.length>1?'<h3 style="margin-top:16px">Résultat cumulé</h3><svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p><div class="two">${group('strat','Réussite par stratégie')}${group('actif','Réussite par actif')}</div>`;
+  const el=$('curve');if(!el)return;const W=el.clientWidth,H=260;if(!W)return;
+  let s=0;const y=[0,...v.map(t=>s+=t.pnl)],lo=Math.min(...y),hi=Math.max(...y),Y=n=>18+(hi-n)/((hi-lo)||1)*(H-36),X=i=>4+i/(y.length-1)*(W-8);
+  el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  el.innerHTML=`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--link)" stroke-width="3" stroke-linejoin="round" points="${y.map((n,i)=>X(i)+','+Y(n)).join(' ')}"/><circle cx="${X(y.length-1)}" cy="${Y(s)}" r="5" fill="var(--link)"/><text x="4" y="13" font-size="13" fill="var(--mute)">Plus haut ${esc(money(hi))}</text><text x="4" y="${H-3}" font-size="13" fill="var(--mute)">Plus bas ${esc(money(lo))}</text>`;
+}
+addEventListener('resize',()=>{if(!$('p-bilan').hidden)drawBilan()});
+function showRules(){$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-dev').value=rules.dev}
+$('bRules').onclick=async()=>{
+  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),dev:$('r-dev').value.trim()||'$'};
+  try{await B.enregistrerRegles(r);rules=r;showRules();draw();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
+};
+function draw(){
+  const s=stats(closed());$('k1').textContent=closed().length;$('k2').textContent=s.rate===null?'–':s.rate+' %';$('k3').textContent=s.nv?money(s.sum):'–';$('k4').textContent=trades.length-closed().length;
+  for(const[i,k]of[['actifs','actif'],['strats','strat']])$(i).innerHTML=[...new Set(trades.map(t=>t[k]).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('');
+  drawList();if(!$('p-bilan').hidden)drawBilan();gate();
+}
+
+// Brouillon : Android peut recharger la page pendant la prise de photo.
+const brouillon=()=>{try{sessionStorage.setItem(CLE+'brouillon',JSON.stringify({f:Object.fromEntries(F.map(i=>[i,$(i).value])),edit}))}catch{}};
+$('f').addEventListener('input',brouillon);$('sens').addEventListener('change',brouillon);
+function reprendre(){
+  let d;try{d=JSON.parse(sessionStorage.getItem(CLE+'brouillon'))}catch{}
+  if(!d?.f)return;if(d.edit){if(!trades.some(t=>t.id===d.edit))return;load(d.edit)}
+  for(const i of F)if(d.f[i]!=null)$(i).value=d.f[i];
+}
+
+// Données : Supabase, avec une copie locale pour consulter l'historique hors connexion.
+async function charger(){
+  const moi=uid;
+  try{
+    const [t,r]=await Promise.all([B.trades(),B.regles()]);if(moi!==uid)return;trades=t;if(r)rules={...rules,...r};enLigne=true;loaded=true;say('');
+    try{localStorage.setItem(CLE+uid,JSON.stringify({trades,rules}));localStorage.setItem(CLE+'dernier',uid)}catch{}
+  }catch{
+    if(moi!==uid)return;enLigne=false;
+    if(!loaded)try{const c=JSON.parse(localStorage.getItem(CLE+uid));if(c){trades=c.trades;rules={...rules,...c.rules};loaded=true}}catch{}
+    say(loaded?'Serveur injoignable. Vous consultez la dernière copie de vos trades.':'Impossible de charger vos trades. Vérifiez votre connexion Internet.');
+  }
+  if(!$('p-bilan').contains(document.activeElement))showRules();draw();
+}
+function accueil(){
+  $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of['trade','histo','bilan'])$('p-'+x).hidden=true;$('p-login').hidden=false;say('');
+}
+async function ouvrir(id){
+  uid=id;$('p-login').hidden=true;$('tete').hidden=$('bOut').hidden=false;$('vide').hidden=true;tab('trade');say('Chargement de votre historique…');await charger();reprendre();
+}
+function quitter(){
+  try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
+  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;blobs.clear();clearForm();draw();accueil();
+}
+$('login').onsubmit=async e=>{
+  e.preventDefault();$('bIn').disabled=true;$('inMsg').textContent='Connexion…';
+  try{const id=await B.connexion($('mail').value.trim(),$('mdp').value);$('mdp').value='';$('inMsg').textContent='';await ouvrir(id)}
+  catch(x){$('inMsg').textContent=x?.status===400?'Adresse e-mail ou mot de passe incorrect.':'Connexion impossible. Vérifiez votre accès Internet.'}
+  finally{$('bIn').disabled=false}
+};
+$('bOut').onclick=async()=>{await B.deconnexion().catch(()=>{});quitter()};
+addEventListener('online',()=>uid&&charger());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid&&!ctl&&!saving)charger()});
+let inst;addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;$('bInst').hidden=false});
+$('bInst').onclick=async()=>{$('bInst').hidden=true;await inst?.prompt()};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+showRules();gate();
+(async()=>{
+  if(!B.configure)return say('Application à configurer : renseignez l’adresse et la clé publique Supabase dans public/config.js.');
+  if(!B.pret)return say('Connexion Internet nécessaire pour la première ouverture.');
+  B.quandDeconnecte(()=>uid&&quitter());
+  const id=await B.session().catch(()=>null);if(id)return ouvrir(id);
+  let d=null;try{d=localStorage.getItem(CLE+'dernier')}catch{}
+  if(d&&!navigator.onLine)return ouvrir(d);
+  accueil();
+})();
+}

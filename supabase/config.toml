@@ -1,0 +1,7 @@
+project_id = "journal-de-trading"
+
+[auth]
+enable_signup = false
+
+[functions.analyse]
+verify_jwt = true
