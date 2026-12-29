@@ -22,7 +22,7 @@ const sample=()=>{};sample.limits=async()=>({images:{maxCount:5}});
 sample.json=async(p,o)=>{CALLS.push([p,o.images.length]);if(p.startsWith('La première'))return [1,2,3,4].map(n=>({n,score:90-n*5,commun:'Repli sur support puis rejet <b>net</b>.',difference:'Volatilité plus faible.'}));if(p.startsWith('Décris'))return Array(o.images.length).fill('Tendance haussière');return {lisible:true,description:'Tendance haussière, repli',semblables:[0,1,2,3,4,5,6,99].map(i=>({i,score:78-i*4,raison:'Même structure.'}))}};
 window.claude={use:async k=>({db,sample,assets:{upload:async()=>({id:'up'+n++}),delete:async()=>{}},downloads:{save:async x=>{window.CSV=x.data}}})[k]||null};
 '''
-seed=[[f'trades/s{i}',dict(actif=['EUR/USD','Or','BTC'][i%3],sens='achat',ut='H1',strat=['Rebond','Cassure'][i%2],entree=1.08,sl=1.07,tp=1.1,date=f'2026-12-{i+1:02d}T09:30',resu='perdu' if i%3==0 else 'gagne',pnl=-40 if i%3==0 else 65,com='Entrée après confirmation',photo=f'p{i}',sig='' if i==2 else 'Tendance haussière, repli')] for i in range(9)]
+seed=[[f'trades/s{i}',dict(actif=['EUR/USD','eurusd','EUR-USD'][i%3] if i>1 else 'Or',sens='achat',ut='H1',strat=['Rebond','Cassure'][i%2],entree=1.08,sl=1.07,tp=1.1,date=f'2026-12-{i+1:02d}T09:30',resu='perdu' if i%3==0 else 'gagne',pnl=-40 if i%3==0 else 65,com='Entrée après confirmation',photo=f'p{i}',sig='' if i==2 else 'Tendance haussière, repli')] for i in range(9)]
 import json
 with sync_playwright() as p:
     b=p.chromium.launch()
@@ -35,10 +35,10 @@ with sync_playwright() as p:
             elif 'app.test' in u: route.fulfill(body=(ICI/'index.html').read_text(encoding='utf-8'),content_type='text/html')
             else: route.fulfill(body='',content_type='text/css')
         g.route('**/*',r);g.add_init_script('window.SEED='+json.dumps(seed)+';'+MOCK);g.goto('https://app.test/');g.wait_for_timeout(400)
-        g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.click('#bCmp');g.wait_for_selector('#verdict')
+        g.set_input_files('#pick',str(SORTIE/'c.png'));g.wait_for_timeout(300);g.select_option('#actif','EUR/USD');g.click('#bCmp');g.wait_for_selector('#verdict')
         print(name,g.inner_text('#verdict'),g.inner_text('#cmpT'),g.evaluate('CALLS.map(x=>x[1])'),'leak résultat:',g.evaluate("CALLS.some(x=>/gagne|perdu|65/.test(x[0]))"))
         g.screenshot(path=str(SORTIE/(name+'1.png')),full_page=True)
-        g.fill('#actif','GBP/USD');g.select_option('#resu','perdu');g.fill('#pnl','30,5');g.click('#bSave');g.wait_for_timeout(200)
+        g.select_option('#actif','GBP/USD');g.select_option('#resu','perdu');g.fill('#pnl','30,5');g.click('#bSave');g.wait_for_timeout(200)
         print(g.inner_text('#fMsg'),g.evaluate("JSON.stringify([...M].at(-1))"))
         g.click('#t-histo');g.wait_for_timeout(300);g.screenshot(path=str(SORTIE/(name+'2.png')))
         g.click('[data-ed]');print(g.input_value('#actif'),g.input_value('#pnl'));g.fill('#com','x');g.click('#bSave');g.wait_for_timeout(150);print('n',g.evaluate('M.size'))

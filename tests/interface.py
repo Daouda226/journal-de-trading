@@ -31,18 +31,18 @@ with sync_playwright() as p:
             assert '…0001' in g.inner_text('#ia-etat') and g.input_value('#ia-cle') == ''; g.screenshot(path=str(SORTIE / f'{nom}3.png'), full_page=True)
             g.reload(); attendre(g, "k1.textContent==='9'"); g.click('#t-regl'); assert g.is_checked('#ia-gemini') and g.input_value('#ia-modele') == 'gemini-3.5-flash-lite' and g.input_value('#ia-limite') == '30'
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'réglages : la page déborde'; g.click('#t-trade')
-            g.set_input_files('#pick', str(SORTIE / 'c.jpg')); g.wait_for_selector('#bCmp:enabled'); g.click('#bCmp'); g.wait_for_selector('#verdict')
+            g.set_input_files('#pick', str(SORTIE / 'c.jpg')); attendre(g, "cmpT.textContent.includes('Choisissez la devise')"); assert g.is_disabled('#bCmp'); g.select_option('#actif', 'EUR/USD'); g.wait_for_selector('#bCmp:enabled'); g.click('#bCmp'); g.wait_for_selector('#verdict')
             assert '3 réussis sur 5' in g.inner_text('#verdict'), g.inner_text('#verdict')
-            a = etat()['appels']; assert [x['n'] for x in a] == [1, 1, 5]; assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
+            a = etat()['appels']; assert '[6]' in a[1]['t'] and '[7]' not in a[1]['t'], 'autre devise comparée'; assert 'XAU' not in g.inner_text('#res'); assert [x['n'] for x in a] == [1, 1, 5]; assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
             attendre(g, "document.querySelector('.m img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'{nom}1.png'), full_page=True)
-            g.fill('#actif', 'GBP/USD'); g.select_option('#resu', 'perdu'); g.fill('#pnl', '30,5'); g.click('#bSave'); attendre(g, "k1.textContent==='10'")
-            assert any(t['pnl'] == -30.5 and t['photo'] and t['avis']['n'] == 5 for t in etat()['trades']) and etat()['photos'] == 10
-            g.fill('#actif', 'Brouillon'); g.reload(); attendre(g, "k1.textContent==='10'&&actif.value==='Brouillon'")
-            g.click('#t-histo'); attendre(g, "document.querySelector('#list img').naturalWidth>0")
+            g.select_option('#actif', 'autre'); g.fill('#autre', 'gbpusd'); g.select_option('#resu', 'perdu'); g.fill('#pnl', '30,5'); g.click('#bSave'); attendre(g, "k1.textContent==='10'")
+            assert any(t['actif'] == 'GBP/USD' and t['pnl'] == -30.5 and t['photo'] and not t['avis'] for t in etat()['trades']) and etat()['photos'] == 10
+            g.select_option('#actif', 'EUR/JPY'); g.reload(); attendre(g, "k1.textContent==='10'&&actif.value==='EUR/JPY'")
+            g.click('#t-histo'); assert g.inner_text('#cats').split('\n') == ['Toutes (10)', 'EUR/USD (7)', 'XAU/USD (2)', 'GBP/USD (1)'], g.inner_text('#cats'); g.click('[data-cat="XAU/USD"]'); assert g.locator('#list .t').count() == 2; attendre(g, "document.querySelector('#list img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'{nom}4.png')); g.click('[data-cat=""]')
             g.click('[data-ed]'); attendre(g, "prev.naturalWidth>0"); g.fill('#com', 'modifié'); g.click('#bSave'); attendre(g, "fMsg.textContent==='Trade enregistré.'"); assert len(etat()['trades']) == 10
             g.click('#t-histo')
             with g.expect_download() as f: g.click('#bCsv')
-            assert '"BTC"' in Path(f.value.path()).read_text(encoding='utf-8')
+            assert '"XAU/USD"' in Path(f.value.path()).read_text(encoding='utf-8')
             g.click('[data-rm]'); g.click('[data-rm]'); attendre(g, "k1.textContent==='9'"); g.wait_for_timeout(200); assert etat()['photos'] == 9
             g.click('#t-bilan'); assert g.is_visible('#curve'); g.click('#t-regl'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'la page déborde'
