@@ -46,6 +46,7 @@ section{padding-block:26px 56px}
 #drop.on{border-color:var(--link)}#drop img{display:block;width:100%;max-height:520px;object-fit:contain}
 #drop div{padding:24px;max-width:36ch}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+@media(max-width:560px){#drop{min-height:150px}#drop div{padding:14px}#drop h3{font-size:17px}#drop p{font-size:13px}#drop img{max-height:260px}#photoBtns{flex-wrap:nowrap;gap:8px}#photoBtns button{flex:1 1 0;min-width:0;padding-inline:6px;font-size:15px}}
 form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-content:start}
 form .full{grid-column:1/-1}label{display:block;font-size:14px;font-weight:600}
 input,select,textarea{width:100%;min-height:44px;margin-top:4px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px;font-weight:400}
@@ -62,7 +63,7 @@ textarea{min-height:90px;resize:vertical}
 <section id="p-trade"><h2 id="fT">Nouveau trade</h2>
 <div class="two"><div>
 <div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.<br>JPG, PNG, WebP, GIF, BMP, AVIF ou SVG, réduite à 1 Mo.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
-<div class="row"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
+<div class="row" id="photoBtns"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="pick" type="file" accept="image/*" hidden>
 <div class="duo"><label>Devise<select id="actif" form="f" required></select></label><label>Sens du trade<select id="sens" form="f"><option value="achat">Achat</option><option value="vente">Vente</option></select></label><label>Unité de temps<select id="ut" form="f" required><option value="">Choisir…</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option selected>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label></div>
 <label id="autreL" style="margin-top:14px" hidden>Nom de la devise<input id="autre" form="f" maxlength="30" autocapitalize="characters" placeholder="Par exemple EUR/CHF"></label>
