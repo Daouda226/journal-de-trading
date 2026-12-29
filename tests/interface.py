@@ -24,6 +24,13 @@ with sync_playwright() as p:
             g.on('pageerror', lambda e: erreurs.append(str(e))); g.on('console', lambda m: erreurs.append(m.text) if 'Content Security Policy' in m.text else None)
             g.goto(U); g.fill('#mdp', 'faux'); g.click('#bIn'); attendre(g, "inMsg.textContent.includes('incorrect')")
             g.fill('#mdp', 'mot-de-passe-de-test'); g.click('#bIn'); attendre(g, "k1.textContent==='9'")
+            assert 'Réglages' in g.inner_text('#cmpT'); g.click('#t-regl'); assert g.is_hidden('#ia-detail'); g.check('#ia-gemini')
+            g.fill('#ia-cle', 'AIza-mauvaise-cle-000000000'); g.click('#ia-save'); attendre(g, "document.getElementById('ia-msg').textContent.includes('refusée')")
+            g.fill('#ia-cle', 'AIza-cle-de-test-gemini-0001'); g.click('#ia-test'); attendre(g, "document.getElementById('ia-msg').textContent.includes('2 modèles')")
+            g.select_option('#ia-modele', 'gemini-3.5-flash-lite'); g.fill('#ia-limite', '30'); g.click('#ia-save'); attendre(g, "document.getElementById('ia-msg').textContent.includes('Gemini servira')")
+            assert '…0001' in g.inner_text('#ia-etat') and g.input_value('#ia-cle') == ''; g.screenshot(path=str(SORTIE / f'{nom}3.png'), full_page=True)
+            g.reload(); attendre(g, "k1.textContent==='9'"); g.click('#t-regl'); assert g.is_checked('#ia-gemini') and g.input_value('#ia-modele') == 'gemini-3.5-flash-lite' and g.input_value('#ia-limite') == '30'
+            assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'réglages : la page déborde'; g.click('#t-trade')
             g.set_input_files('#pick', str(SORTIE / 'c.jpg')); g.wait_for_selector('#bCmp:enabled'); g.click('#bCmp'); g.wait_for_selector('#verdict')
             assert '3 réussis sur 5' in g.inner_text('#verdict'), g.inner_text('#verdict')
             a = etat()['appels']; assert [x['n'] for x in a] == [1, 1, 5]; assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
@@ -37,7 +44,7 @@ with sync_playwright() as p:
             with g.expect_download() as f: g.click('#bCsv')
             assert '"BTC"' in Path(f.value.path()).read_text(encoding='utf-8')
             g.click('[data-rm]'); g.click('[data-rm]'); attendre(g, "k1.textContent==='9'"); g.wait_for_timeout(200); assert etat()['photos'] == 9
-            g.click('#t-bilan'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
+            g.click('#t-bilan'); assert g.is_visible('#curve'); g.click('#t-regl'); g.fill('#r-n', '20'); g.click('#bRules'); attendre(g, "rMsg.textContent.includes('enregistrées')")
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'la page déborde'
             g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.reload(); attendre(g, "noteT.textContent.includes('dernière copie')&&k1.textContent==='9'"); assert g.is_disabled('#bSave')
             etat('?panne=0'); g.reload(); attendre(g, "note.hidden&&k1.textContent==='9'"); g.click('#bOut'); g.wait_for_selector('#login')

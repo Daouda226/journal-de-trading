@@ -7,7 +7,7 @@ Application pour enregistrer ses trades avec la photo du graphique, puis compare
 | Site et serveur (`public/`, `serveur/`) | Cloudflare Workers |
 | Trades et règles | Cloudflare D1 |
 | Photos | Cloudflare Workers KV |
-| Comparaison | API Claude (crédit payant, facultatif) |
+| Comparaison | Gemini (offre gratuite) ou Claude (payant), au choix dans l'application |
 | Fabrication de l'APK (`android/`) | GitHub Actions |
 
 Les noms des menus ci-dessous peuvent changer légèrement.
@@ -18,14 +18,22 @@ Les noms des menus ci-dessous peuvent changer légèrement.
 2. Créez un compte gratuit sur https://dash.cloudflare.com. Restez sur l'offre gratuite : aucune carte n'est nécessaire.
 3. Ouvrez **Workers & Pages**, créez une application à partir de votre dépôt GitHub et gardez le nom `journal-de-trading`. Commande de build : vide. Commande de déploiement : `npx wrangler deploy`.
 4. Déployez. La base D1 et l'espace KV des photos sont créés automatiquement.
-5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez ces valeurs de type **Secret** :
-   - `MOT_DE_PASSE` : votre mot de passe pour ouvrir l'application, 12 caractères minimum ;
-   - `ANTHROPIC_API_KEY` : votre clé API Claude, créée sur https://platform.claude.com. Sans elle, tout marche sauf la comparaison.
+5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez `MOT_DE_PASSE` de type **Secret** : votre mot de passe pour ouvrir l'application, 12 caractères minimum.
 6. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`, et connectez-vous.
 
 Si le déploiement ne crée pas la base ou l'espace KV, créez-les dans le tableau de bord. Dans `wrangler.jsonc`, ajoutez `"database_id"` à côté de `"database_name"` et `"id"` à côté de `"binding": "PHOTOS"`, puis redéployez.
 
-## 2. Fabriquer l'APK
+## 2. Choisir l'IA
+
+Tout se règle dans l'application, onglet **Réglages** :
+
+1. Choisissez **Gemini** (gratuit avec limites, sans carte), **Claude** (payant) ou **Aucune**.
+2. Touchez le lien affiché pour créer une clé API, puis collez-la.
+3. Touchez **Tester la clé**, choisissez le modèle, puis **Enregistrer**.
+
+Vous pouvez y changer aussi la limite d'appels par jour et vos règles de décision. Avec l'offre gratuite de Gemini, Google peut utiliser vos images pour améliorer ses produits : masquez vos informations personnelles.
+
+## 3. Fabriquer l'APK
 
 À faire une seule fois, sur votre Mac, dans le dossier du projet :
 
@@ -49,22 +57,18 @@ L'APK affiche le site en plein écran avec le moteur de Chrome, qui doit être i
 
 Photos : 1 Go au total et 1 000 enregistrements par jour. Si une limite est atteinte, l'enregistrement échoue, rien n'est facturé.
 
-## Réglages facultatifs
-
-- `LIMITE_JOUR` : appels à Claude par jour, 60 par défaut. Une comparaison en utilise 2 ou 3.
-- `MODELE` : `claude-sonnet-5-6` par défaut.
-
 ## Sécurité
 
 - Ne mettez aucun mot de passe ni clé dans le dépôt.
 - Les photos ne sont lisibles qu'une fois connecté.
-- Changer `MOT_DE_PASSE` déconnecte tous les appareils.
+- Les clés API sont chiffrées dans la base et ne sont jamais renvoyées au navigateur.
+- Changer `MOT_DE_PASSE` déconnecte tous les appareils et oblige à saisir de nouveau les clés API.
 - Dix essais de mot de passe par heure au maximum pour une même connexion Internet.
 
 ## Calcul de l'avis
 
-1. Claude décrit le nouveau graphique et le compare aux descriptions des 150 derniers trades clôturés du même sens.
-2. Il compare ensuite les images les plus proches, sans connaître le résultat des trades.
+1. L'IA décrit le nouveau graphique et le compare aux descriptions des 150 derniers trades clôturés du même sens.
+2. Elle compare ensuite les images les plus proches, sans connaître le résultat des trades.
 3. Le code applique vos règles : 60 % de similitude, 5 trades semblables et 55 % de réussite par défaut.
 
 Cet avis résume des trades passés. Il ne prédit pas le marché et n'est pas un conseil financier.

@@ -1,4 +1,4 @@
-// Imite Cloudflare pour les tests : D1 sur SQLite, KV en mémoire, API Claude simulée
+// Imite Cloudflare pour les tests : D1 sur SQLite, KV en mémoire, API Gemini et Claude simulées
 import { DatabaseSync } from 'node:sqlite';
 export function environnement(extra = {}) {
   const db = new DatabaseSync(':memory:');
@@ -8,21 +8,27 @@ export function environnement(extra = {}) {
   };
   const kv = new Map();
   return {
-    MOT_DE_PASSE: 'mot-de-passe-de-test', ANTHROPIC_API_KEY: 'test', _kv: kv, _db: db,
+    MOT_DE_PASSE: 'mot-de-passe-de-test', _kv: kv, _db: db,
     BASE: { prepare: s => prep(s), batch: async l => l.map(x => ({ results: x._all() })) },
     PHOTOS: { put: async (k, v) => { kv.set(k, new Uint8Array(v)) }, delete: async k => { kv.delete(k) }, get: async (k, type) => !kv.has(k) ? null : type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer },
     ...extra,
   };
 }
 export const appels = [];
-export const claude = { reponse: null };
+export const ia = { reponse: null };
+export const CLE = { gemini: 'AIza-cle-de-test-gemini-0001', claude: 'sk-ant-cle-de-test-claude-0002' };
 const reel = globalThis.fetch;
-globalThis.fetch = async (u, o) => {
-  if (!String(u).startsWith('https://api.anthropic.com/')) return reel(u, o);
-  const c = JSON.parse(o.body).messages[0].content, n = c.length - 1, t = c[n].text; appels.push({ n, t, c });
-  if (claude.reponse) return new Response(JSON.stringify(claude.reponse.corps), { status: claude.reponse.status });
-  const x = t.startsWith('La première') ? { comparaisons: [1, 2, 3, 4].map(n => ({ n, score: 90 - n * 5, commun: 'Rejet <b>net</b>.', difference: 'Volatilité.' })) }
+globalThis.fetch = async (u, o = {}) => {
+  u = String(u); const g = u.startsWith('https://generativelanguage.googleapis.com/'), a = u.startsWith('https://api.anthropic.com/');
+  if (!g && !a) return reel(u, o);
+  const rep = (x, status = 200) => new Response(JSON.stringify(x), { status }), h = o.headers;
+  if ((g ? h['x-goog-api-key'] : h['x-api-key']) !== CLE[g ? 'gemini' : 'claude']) return g ? rep({ error: { message: 'API key not valid. Please pass a valid API key.' } }, 400) : rep({ error: { message: 'invalid x-api-key' } }, 401);
+  if (!o.method) return g ? rep({ models: [['gemini-3.8-flash', 'Gemini 3.8 Flash'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'], ['gemini-3.1-flash-image', 'Image'], ['gemma-4', 'Gemma']].map(([n, d]) => ({ name: 'models/' + n, displayName: d, supportedGenerationMethods: ['generateContent'] })) }) : rep({ data: [{ id: 'claude-sonnet-5-6', display_name: 'Claude Sonnet 5.6' }] });
+  const b = JSON.parse(o.body), p = g ? b.contents[0].parts : b.messages[0].content, t = p.at(-1).text, n = p.length - 1;
+  appels.push({ n, t, u, b, images: p.slice(0, -1).map(x => g ? x.inline_data.data : x.source.data) });
+  if (ia.reponse) return rep(ia.reponse.corps, ia.reponse.status);
+  const x = JSON.stringify(t.startsWith('La première') ? { comparaisons: [1, 2, 3, 4].map(n => ({ n, score: 90 - n * 5, commun: 'Rejet <b>net</b>.', difference: 'Volatilité.' })) }
     : t.startsWith("L'image") ? { lisible: true, description: 'Tendance haussière, repli', semblables: [0, 1, 2, 3, 4, 5, 6, 99].map(i => ({ i, score: 78 - i * 4, raison: 'Même structure.' })) }
-    : { descriptions: Array(n).fill('Tendance haussière') };
-  return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(x) }] }));
+    : { descriptions: Array(n).fill('Tendance haussière') });
+  return rep(g ? { candidates: [{ finishReason: 'STOP', content: { parts: [{ thought: true, text: 'réflexion' }, { text: x }] } }] } : { content: [{ type: 'text', text: x }] });
 };

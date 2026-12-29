@@ -1,7 +1,8 @@
 {
 const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const F=['actif','sens','ut','strat','entree','sl','tp','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
-const B=window.Backend,imgMax=5,CLE='journal:';
+const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trade','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
+let ia=null;
 let enLigne=false,uid=null,trades=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
 const num=v=>{const n=parseFloat(String(v??'').replace(/[\s\u202f]/g,'').replace(',','.'));return Number.isFinite(n)?n:null};
 const money=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+rules.dev;
@@ -14,7 +15,7 @@ const say=t=>{$('note').hidden=!t;$('noteT').textContent=t||''};
 // Taux de réussite : les trades neutres ne comptent ni comme gagnés ni comme perdus.
 const stats=a=>{const g=a.filter(t=>t.resu==='gagne').length,p=a.filter(t=>t.resu==='perdu').length,v=a.filter(t=>typeof t.pnl==='number');return{g,p,n:g+p,rate:g+p?Math.round(g/(g+p)*100):null,sum:v.reduce((s,t)=>s+t.pnl,0),nv:v.length}};
 
-function tab(n){for(const x of['trade','histo','bilan']){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if(n==='bilan')drawBilan()}
+function tab(n){for(const x of ONGLETS){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if(n==='bilan')drawBilan();if(n==='regl')voirIA()}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 
 // Photo
@@ -40,10 +41,10 @@ $('sens').addEventListener('change',()=>{if(avis||ctl){const s=sig;resetCmp();si
 
 // Comparaison
 function gate(){
-  const has=!!(photo||photoId);$('bCmp').disabled=!(has&&enLigne&&loaded)||!!ctl;$('bSave').disabled=!enLigne||!loaded||saving;$('bRules').disabled=!enLigne||!loaded;
-  if(!ctl&&!avis)$('cmpT').textContent=!enLigne?'Connexion Internet nécessaire pour comparer et enregistrer.':!has?'Ajoutez une photo pour lancer la comparaison.':'Claude cherche les trades semblables sans connaître leur résultat.';
+  const has=!!(photo||photoId);$('bCmp').disabled=!(has&&enLigne&&loaded&&NOM[ia?.fournisseur])||!!ctl;$('bSave').disabled=!enLigne||!loaded||saving;for(const i of['bRules','ia-save','ia-test'])$(i).disabled=!enLigne||!loaded;
+  if(!ctl&&!avis)$('cmpT').textContent=!enLigne?'Connexion Internet nécessaire pour comparer et enregistrer.':!NOM[ia?.fournisseur]?'Pour comparer, choisissez une IA dans l’onglet Réglages.':!has?'Ajoutez une photo pour lancer la comparaison.':NOM[ia.fournisseur]+' cherche les trades semblables sans connaître leur résultat.';
 }
-const ERR={limite:'Limite d’analyses du jour atteinte. Réessayez demain.',occupe:'Claude est très sollicité. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API Claude est absente ou refusée. Vérifiez le secret ANTHROPIC_API_KEY dans Cloudflare.',photo_absente:'Une ancienne photo est introuvable dans le stockage.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'Claude n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
+const ERR={limite:'La limite d’appels du jour est atteinte. Vous pouvez la changer dans Réglages.',quota:'Quota Gemini atteint. Réessayez dans une minute ; si le message revient, attendez demain ou choisissez un modèle Flash-Lite dans Réglages.',modele:'Ce modèle n’est pas disponible. Testez la clé dans Réglages, puis choisissez-en un autre.',pays:'Google refuse la demande depuis la région du serveur. Réessayez plus tard ou choisissez Claude.',ia_absente:'Choisissez une IA dans Réglages.',cle_absente:'Ajoutez une clé API dans Réglages. Après un changement de mot de passe, il faut la saisir de nouveau.',occupe:'L’IA est très sollicitée. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API est refusée. Vérifiez-la dans Réglages.',photo_absente:'Une ancienne photo est introuvable dans le stockage.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'L’IA n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
 async function describeMissing(signal){
   const a=[];
   for(const t of closed().filter(t=>t.photo&&!t.sig&&t.id!==edit).slice(0,imgMax))a.push([t,t.photo]);
@@ -76,7 +77,7 @@ $('bCmp').onclick=async()=>{
     }
     if(me!==run)return;
     verdict(m.sort((a,b)=>b.s-a.s),cand.length);st('Comparaison terminée.');
-  }catch(e){if(me===run)st(e?.code==='illisible'?'Claude ne reconnaît pas de graphique lisible. Reprenez la photo de face, sans reflet.':ERR[e?.code]||'La comparaison a échoué. Réessayez.')}
+  }catch(e){if(me===run)st(e?.code==='illisible'?'L’IA ne reconnaît pas de graphique lisible. Reprenez la photo de face, sans reflet.':ERR[e?.code]||'La comparaison a échoué. Réessayez.')}
   finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
 };
 function verdict(m,total){
@@ -158,6 +159,32 @@ $('bRules').onclick=async()=>{
   const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),dev:$('r-dev').value.trim()||'$'};
   try{await B.enregistrerRegles(r);rules=r;showRules();draw();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
 };
+// Réglages de l'IA
+const AIDE={gemini:'<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Créer une clé gratuite dans Google AI Studio</a>. Avec l’offre gratuite, Google peut utiliser vos images pour améliorer ses produits : masquez votre nom, votre solde et votre numéro de compte.',claude:'<a href="https://platform.claude.com" target="_blank" rel="noopener">Créer une clé dans la console Claude</a>. Il faut d’abord acheter du crédit par carte.'};
+const choisie=()=>document.querySelector('[name=ia]:checked')?.value||'aucune',modeles={};
+function voirChoix(){
+  const f=choisie(),d=ia?.[f],on=!!NOM[f];$('ia-detail').hidden=$('ia-aide').hidden=$('ia-test').hidden=!on;$('ia-suppr').hidden=!d?.cle;$('ia-cle').value='';
+  if(!on)return;$('ia-aide').innerHTML=AIDE[f];$('ia-etat').textContent=d?.cle?`Clé enregistrée : ${d.cle}. Laissez vide pour la garder.`:'Aucune clé enregistrée';listerModeles(f);
+}
+function listerModeles(f,garde=ia?.[f]?.modele){
+  const l=modeles[f]||[],tous=l.some(m=>m.id===garde)||!garde?l:[{id:garde,nom:garde},...l];
+  $('ia-modele').innerHTML=tous.map(m=>`<option value="${esc(m.id)}">${esc(m.nom)}</option>`).join('');if(garde)$('ia-modele').value=garde;
+  $('ia-note').textContent=!modeles[f]?'Testez la clé pour voir tous les modèles.':f==='gemini'?'L’offre gratuite concerne les modèles Flash et Flash-Lite.':'';
+}
+function voirIA(){if(!ia)return;const r=$('ia-'+ia.fournisseur);if(r)r.checked=true;$('ia-limite').value=ia.limite;$('ia-usage').textContent=`${ia.utilise} utilisé${ia.utilise>1?'s':''} aujourd’hui. Une comparaison en demande 2 ou 3.`;voirChoix()}
+document.querySelectorAll('[name=ia]').forEach(r=>r.onchange=()=>{voirChoix();$('ia-msg').textContent=''});
+async function agirIA(texte,f){
+  const b=['ia-save','ia-test','ia-suppr'];for(const i of b)$(i).disabled=true;$('ia-msg').textContent=texte;
+  try{$('ia-msg').textContent=await f()}catch(x){$('ia-msg').textContent=ERR[x?.code]||'L’opération a échoué. Réessayez.'}
+  finally{for(const i of b)$(i).disabled=!enLigne}
+}
+async function tester(f,cle){const v=$('ia-modele').value;modeles[f]=(await B.testerIA(f,cle)).modeles;listerModeles(f,v)}
+$('ia-test').onclick=()=>agirIA('Test de la clé…',async()=>{const f=choisie();await tester(f,$('ia-cle').value.trim());return `La clé fonctionne : ${modeles[f].length} modèles disponibles.${$('ia-cle').value?' Pensez à enregistrer.':''}`});
+$('ia-save').onclick=()=>agirIA('Enregistrement…',async()=>{
+  const f=choisie(),cle=$('ia-cle').value.trim(),limite=Math.max(1,Math.min(1000,Math.round(num($('ia-limite').value)??60)));
+  if(NOM[f]&&cle)await tester(f,cle);
+  ia=await B.ia({fournisseur:f,limite,modele:$('ia-modele').value,cle:cle||undefined});voirIA();gate();return NOM[f]?`Enregistré. ${NOM[f]} servira pour vos comparaisons.`:'Enregistré. La comparaison est désactivée.'});
+$('ia-suppr').onclick=()=>agirIA('Suppression…',async()=>{const f=choisie();ia=await B.supprimerCle(f);delete modeles[f];voirIA();gate();return `Clé ${NOM[f]} supprimée.`});
 function draw(){
   const s=stats(closed());$('k1').textContent=closed().length;$('k2').textContent=s.rate===null?'–':s.rate+' %';$('k3').textContent=s.nv?money(s.sum):'–';$('k4').textContent=trades.length-closed().length;
   for(const[i,k]of[['actifs','actif'],['strats','strat']])$(i).innerHTML=[...new Set(trades.map(t=>t[k]).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('');
@@ -177,24 +204,24 @@ function reprendre(){
 async function charger(){
   const moi=uid;
   try{
-    const {trades:t,regles:r}=await B.donnees();if(moi!==uid)return;trades=t;if(r)rules={...rules,...r};enLigne=true;loaded=true;say('');
+    const {trades:t,regles:r,ia:i}=await B.donnees();ia=i;if(moi!==uid)return;trades=t;if(r)rules={...rules,...r};enLigne=true;loaded=true;say('');
     try{localStorage.setItem(CLE+uid,JSON.stringify({trades,rules}));localStorage.setItem(CLE+'dernier',uid)}catch{}
   }catch(x){
     if(moi!==uid)return;if(x?.code==='session')return quitter();enLigne=false;
     if(!loaded)try{const c=JSON.parse(localStorage.getItem(CLE+uid));if(c){trades=c.trades;rules={...rules,...c.rules};loaded=true}}catch{}
     say(loaded?'Serveur injoignable. Vous consultez la dernière copie de vos trades.':'Impossible de charger vos trades. Vérifiez votre connexion Internet.');
   }
-  if(!$('p-bilan').contains(document.activeElement))showRules();draw();
+  if(!$('p-regl').contains(document.activeElement)){showRules();voirIA()}draw();
 }
 function accueil(){
-  $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of['trade','histo','bilan'])$('p-'+x).hidden=true;$('p-login').hidden=false;say('');
+  $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of ONGLETS)$('p-'+x).hidden=true;$('p-login').hidden=false;say('');
 }
 async function ouvrir(id){
   uid=id;$('p-login').hidden=true;$('tete').hidden=$('bOut').hidden=false;$('vide').hidden=true;tab('trade');say('Chargement de votre historique…');await charger();reprendre();
 }
 function quitter(){
   try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;clearForm();draw();accueil();
+  uid=null;trades=[];rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=null;$('ia-cle').value='';for(const k in modeles)delete modeles[k];clearForm();draw();accueil();
 }
 $('login').onsubmit=async e=>{
   e.preventDefault();$('bIn').disabled=true;$('inMsg').textContent='Connexion…';

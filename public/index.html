@@ -34,12 +34,12 @@ nav{display:flex;gap:4px}
 nav button{border:0;border-radius:6px 6px 0 0;background:transparent;color:#fff;padding-inline:14px}
 nav button[aria-current=true]{background:var(--bg);color:var(--ink)}
 header :focus-visible{outline-color:#fff}
-@media(max-width:560px){#kpi{grid-template-columns:repeat(2,minmax(0,1fr))}nav button{flex:1;padding-inline:6px}}
+@media(max-width:560px){#kpi{grid-template-columns:repeat(2,minmax(0,1fr))}nav button{flex:1 1 auto;padding-inline:4px;font-size:15px}}
 #note{padding-block:12px;background:var(--soft)}
 </style>
 <header><div class="w"><div class="top"><h1>Journal de trading</h1><button id="bInst" hidden>Installer</button><button id="bOut" hidden>Déconnexion</button></div><div id="tete" hidden>
 <div id="kpi"><div><b id="k1">–</b><span>trades clôturés</span></div><div><b id="k2">–</b><span>réussis</span></div><div><b id="k3">–</b><span>résultat net</span></div><div><b id="k4">–</b><span>en cours</span></div></div>
-<nav><button id="t-trade" data-tab="trade" aria-current="true">Trade</button><button id="t-histo" data-tab="histo">Historique</button><button id="t-bilan" data-tab="bilan">Bilan</button></nav></div><div id="vide" style="height:22px"></div></div></header>
+<nav><button id="t-trade" data-tab="trade" aria-current="true">Trade</button><button id="t-histo" data-tab="histo">Historique</button><button id="t-bilan" data-tab="bilan">Bilan</button><button id="t-regl" data-tab="regl">Réglages</button></nav></div><div id="vide" style="height:22px"></div></div></header>
 <div id="note" role="status"><div class="w" id="noteT">Ouverture…</div></div>
 
 <style>
@@ -113,6 +113,32 @@ textarea{min-height:90px;resize:vertical}
 dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog img{display:block;max-width:96vw;max-height:84vh}dialog button{margin:8px}dialog::backdrop{background:#000c}
 </style>
 <section id="p-bilan" hidden><h2>Bilan</h2><div id="bil"></div>
+</section>
+
+<style>
+.rules>:first-child{margin-top:0}#ia-choix{border:0;padding:0;margin:14px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#ia-choix legend{font-size:14px;font-weight:600;margin-bottom:6px}
+#ia-choix label{position:relative;padding:14px 14px 14px 44px;border:2px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px;cursor:pointer}
+#ia-choix label:has(:checked){border-color:var(--link)}#ia-choix span{display:block;font-weight:400}
+#ia-choix input{position:absolute;left:14px;top:16px;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--link)}
+@media(max-width:700px){#ia-choix{grid-template-columns:minmax(0,1fr)}}
+.ia{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
+@media(max-width:560px){.ia{grid-template-columns:minmax(0,1fr)}}
+.ia a,#ia-aide a{color:var(--link)}
+</style>
+<section id="p-regl" hidden><h2>Réglages</h2>
+<div class="rules" style="margin-top:18px"><h3>Intelligence artificielle</h3><p class="mute">Elle repère les graphiques semblables. La décision reste calculée avec vos résultats et vos règles.</p>
+<fieldset id="ia-choix"><legend>IA utilisée</legend>
+<label><input type="radio" name="ia" id="ia-gemini" value="gemini">Gemini<span class="mute">Offre gratuite, sans carte, avec une limite par jour</span></label>
+<label><input type="radio" name="ia" id="ia-claude" value="claude">Claude<span class="mute">Payant à l’usage, par carte bancaire</span></label>
+<label><input type="radio" name="ia" id="ia-aucune" value="aucune">Aucune<span class="mute">Journal seul, sans comparaison</span></label></fieldset>
+<section class="ia" id="ia-detail" style="padding-block:0">
+<label>Clé API<input id="ia-cle" type="password" autocomplete="new-password" spellcheck="false" placeholder="Collez votre clé"><span class="mute" id="ia-etat" style="font-weight:400"></span></label>
+<label>Modèle<select id="ia-modele"></select><span class="mute" id="ia-note" style="font-weight:400"></span></label></section>
+<p class="mute" id="ia-aide" style="margin-top:12px"></p>
+<label style="margin-top:14px;max-width:260px">Limite d’appels à l’IA par jour<input id="ia-limite" type="number" min="1" max="1000"><span class="mute" id="ia-usage" style="font-weight:400"></span></label>
+<section class="row" style="padding-block:0"><button class="main" id="ia-save" disabled>Enregistrer</button><button id="ia-test" disabled>Tester la clé</button><button id="ia-suppr" hidden>Supprimer la clé</button></section>
+<p class="mute" id="ia-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Vos règles de décision</h3><p class="mute">L’application applique ces seuils à vos propres trades semblables. Elle ne prédit pas le marché.</p>
 <div><label>Similitude minimale (%)<input id="r-sim" type="number" min="30" max="95"></label><label>Trades semblables requis<input id="r-n" type="number" min="1" max="100"></label><label>Taux de réussite requis (%)<input id="r-win" type="number" min="1" max="100"></label><label>Devise<input id="r-dev" maxlength="6"></label></div>
 <button id="bRules" disabled>Enregistrer les règles</button> <span class="mute" id="rMsg" role="status"></span></div></section>
