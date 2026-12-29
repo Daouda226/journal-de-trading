@@ -1,6 +1,6 @@
 // node tests/serveur.mjs : sécurité et données du serveur
 import assert from 'node:assert';
-import { environnement, appels, ia, CLE, b2, CLE_B2 } from './faux.mjs';
+import { environnement, appels, ia, CLE, b2, CLE_B2, cal } from './faux.mjs';
 import serveur from '../serveur/index.js';
 console.error = () => {};
 const env = environnement(), O = 'https://x.dev'; let ck = '';
@@ -52,6 +52,15 @@ assert.equal((await go('PUT', '/api/trades/' + id, T, { Origin: 'https://pirate.
   for (const x of [{ date: 'x', montant: 1 }, { date: '2026-12-01', montant: 0 }, { date: '2026-12-01', montant: '5' }]) assert.equal((await go('PUT', '/api/mouvements/' + crypto.randomUUID(), x)).s, 400);
   ck = ckAwa; assert.deepEqual((await go('GET', '/api/donnees')).j.mouvements, []); await go('DELETE', '/api/mouvements/' + m); ck = admin;
   assert.deepEqual((await go('GET', '/api/donnees')).j.mouvements.map(x => x.montant), [5, -20.5]); await go('DELETE', '/api/mouvements/' + m2); assert.equal((await go('GET', '/api/donnees')).j.mouvements.length, 1) }
+// Annonces économiques : clé chiffrée, deux demandes par jour, erreurs, isolement
+{ const lu = async () => (await go('GET', '/api/annonces')).j, mettre = cle => go('PUT', '/api/annonces', { cle }); assert.equal((await lu()).cle, null); assert.equal(cal.appels.length, 0);
+  assert.equal((await mettre('fc_mauvaise-cle-0000000000')).j.erreur, 'cle'); assert.equal((await lu()).cle, null); cal.appels.length = 0;
+  let a = (await mettre(cal.cle)).j; assert.deepEqual(cal.appels.map(x => x.country), ['US,EU,GB', 'CH,DE,FR']); assert.equal(a.cle, '…0001'); assert.equal(a.complet, true); assert.deepEqual(a.events.map(x => x.devise).sort(), ['EUR', 'GBP', 'USD']); assert.equal(a.events.find(x => x.devise === 'EUR').heure, null); assert.match(a.events.find(x => x.devise === 'USD').heure, /Z$/);
+  await lu(); await lu(); assert.equal(cal.appels.length, 2); assert(!JSON.stringify(env._db.prepare('select * from preferences').all()).includes(cal.cle), 'clé du calendrier en clair');
+  const vieux = () => env._db.exec("update preferences set doc = replace(doc, '\"jour\":\"' || date('now'), '\"jour\":\"2020-01-01') where cle = 'annonces'"); // le lendemain
+  cal.statut = 503; vieux(); a = await lu(); assert.deepEqual([a.events.length, a.complet, a.erreur], [0, false, 'annonces']); await lu(); assert.equal(cal.appels.length, 3); // un essai par heure
+  cal.statut = 200; env._db.exec("delete from compteurs where cle like 'annonces:%'"); await Promise.all([lu(), lu()]); assert.equal(cal.appels.length, 5); assert.equal((await lu()).complet, true);
+  cal.statut = 429; assert.equal((await mettre(cal.cle)).j.erreur, 'annonces_quota'); cal.statut = 200; ck = ckAwa; assert.equal((await lu()).cle, null); ck = admin; await go('DELETE', '/api/annonces'); assert.equal((await lu()).cle, null) }
 // Isolement : Awa ne voit ni ne touche rien de Daouda
 { const p = (await photo(JP(7))).j.id; await go('PUT', '/api/ia', { fournisseur: 'gemini', limite: 60, modele: 'gemini-3.8-flash', cle: CLE.gemini }); ck = ckAwa;
   const v = (await go('GET', '/api/donnees')).j; assert.deepEqual([v.trades, v.regles, v.ia.fournisseur, v.ia.gemini.cle, v.moi.identifiant, v.moi.admin], [[], null, 'aucune', null, 'awa', false]);

@@ -103,7 +103,7 @@ $('autre').addEventListener('change',finirAutre);
 
 // Comparaison
 function gate(){
-  const has=!!(photo||photoId)&&!!$('actif').value&&$('actif').value!=='autre'&&!!$('ut').value;$('bCmp').disabled=!(has&&enLigne&&loaded&&NOM[ia?.fournisseur])||!!ctl;$('bSave').disabled=!loaded||saving||(!enLigne&&!!edit);for(const i of['bRules','bCap','bMv','d-ok','ia-save','ia-test'])$(i).disabled=!enLigne||!loaded;
+  const has=!!(photo||photoId)&&!!$('actif').value&&$('actif').value!=='autre'&&!!$('ut').value;$('bCmp').disabled=!(has&&enLigne&&loaded&&NOM[ia?.fournisseur])||!!ctl;$('bSave').disabled=!loaded||saving||(!enLigne&&!!edit);for(const i of['bRules','bCap','bMv','d-ok','n-ok','ia-save','ia-test'])$(i).disabled=!enLigne||!loaded;
   if(!ctl&&!avis)$('cmpT').textContent=!enLigne?(loaded?'Hors ligne : vous pouvez enregistrer, le trade partira au retour d’Internet. La comparaison demande une connexion.':'Connexion Internet nécessaire.'):!NOM[ia?.fournisseur]?'Pour comparer, choisissez une IA dans l’onglet Réglages.':!has?(photo||photoId?($('ut').value?'Choisissez la devise pour lancer la comparaison.':'Choisissez l’unité de temps pour lancer la comparaison.'):'Ajoutez une photo, puis choisissez la devise.'):NOM[ia.fournisseur]+' cherche les trades semblables sans connaître leur résultat.';
 }
 const ERR={limite:'La limite d’appels du jour est atteinte. Vous pouvez la changer dans Réglages.',quota:'Quota Gemini atteint. Réessayez dans une minute ; si le message revient, attendez demain ou choisissez un modèle Flash-Lite dans Réglages.',modele:'Ce modèle n’est pas disponible. Testez la clé dans Réglages, puis choisissez-en un autre.',pays:'Google refuse la demande depuis la région du serveur. Réessayez plus tard ou choisissez Claude.',ia_absente:'Choisissez une IA dans Réglages.',cle_absente:'Ajoutez une clé API dans Réglages.',occupe:'L’IA est très sollicitée. Réessayez dans une minute.',credits:'Votre crédit API Claude est épuisé. Rechargez-le dans la console Claude.',cle:'La clé API est refusée. Vérifiez-la dans Réglages.',photo_absente:'Une ancienne photo est introuvable dans le stockage.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion impossible. Vérifiez votre accès Internet.',image:'Cette image ne peut pas être lue. Essayez une autre photo.',refus:'L’IA n’a pas pu traiter cette image.',arret:'Comparaison arrêtée.'};
@@ -174,6 +174,7 @@ $('f').onsubmit=async e=>{
   if(v.fin&&v.fin.slice(0,10)<v.date.slice(0,10)){msg.textContent='La date de clôture est avant la date du trade.';$('fin').focus();return}
   const faits=coches('conds'),manque=mesConds().filter(x=>!faits.includes(x)),direct=!edit&&jour===auj,lim=direct&&v.resu==='ouvert'&&limites().find(l=>l.perte>=l.max),raisons=[];
   if(lim)raisons.push(`Votre limite de perte ${lim.nom} est atteinte.`);
+  const pres=direct&&v.resu==='ouvert'?bientot(v.actif)[0]:null;if(pres)raisons.push(`Annonce importante ${pres.devise} à ${gmt(pres.heure)} : votre plan dit d’attendre.`);
   if(direct&&manque.length)raisons.push(`Conditions non cochées : ${manque.join(', ')}.`);
   if(fige(v))raisons.push('Vérifiez bien : une fois enregistré, ce trade ne pourra plus être modifié ni supprimé.');
   if(raisons.length&&!confirme){confirme=true;$('bSave').textContent=fige(v)?`Confirmer : ${RES[v.resu]} ${money(v.pnl)}`:'Enregistrer quand même';msg.textContent=raisons.join(' ');return}
@@ -304,6 +305,31 @@ $('fMv').onsubmit=async e=>{
   try{await B.ajouterMouvement({date:j,montant:n*$('mvT').value});$('mvM').value='';$('mvMsg').textContent='Enregistré.';await charger()}catch{$('mvMsg').textContent='Échec de l’enregistrement. Réessayez.'}finally{gate()}
 };
 $('mvL').onclick=async e=>{const b=e.target.closest('[data-mv]');if(!b||!deuxFois(b,'Confirmer'))return;b.disabled=true;try{await B.supprimerMouvement(b.dataset.mv);$('mvMsg').textContent='Supprimé.';await charger()}catch{b.disabled=false;$('mvMsg').textContent='Échec. Réessayez.'}};
+// Annonces économiques importantes. Heures affichées en GMT, comme dans le plan de trading.
+let news=null,newsLe=0;const AVANT=30*6e4;
+const cleNews=()=>CLE+uid+':annonces',concerne=(d,a)=>!/^[A-Z]{3}\/[A-Z]{3}$/.test(a||'')||a.includes(d),gmt=h=>h.slice(11,16)+' GMT';
+const bientot=a=>(news?.events||[]).map(e=>({...e,dans:e.heure?Date.parse(e.heure)-Date.now():NaN})).filter(e=>e.dans>=0&&e.dans<=AVANT&&concerne(e.devise,a));
+async function chargerNews(force){
+  const qui=uid,j=new Date().toISOString().slice(0,10);if(!enLigne||!force&&Date.now()-newsLe<9e5&&news?.jour===j)return voirNews();
+  newsLe=Date.now();try{const n=await B.annonces();if(uid!==qui)return;news=n;try{localStorage.setItem(cleNews(),JSON.stringify(n))}catch{}}catch{}voirNews();
+}
+function voirNews(){
+  const j=new Date().toISOString().slice(0,10),on=!!news?.cle,a=$('actif').value,b=on?bientot(a):[],frais=news?.jour===j,l=on&&frais?news.events.filter(e=>(e.heure||e.date).slice(0,10)===j):[],sur=frais&&news.complet;
+  $('news').hidden=!on;$('n-suppr').hidden=!on;$('n-etat').textContent=on?`Clé enregistrée : ${news.cle}.`:'Aucune clé enregistrée';
+  const t=b.length?`<b>${b.length>1?'Annonces importantes':'Annonce importante'} dans moins de 30 minutes</b>${b.map(e=>`${esc(e.devise)} à ${gmt(e.heure)} : ${esc(e.nom)}`).join('<br>')}<br>Votre plan dit de ne pas prendre de nouvelle position.`:'';
+  if($('newsA').innerHTML!==t)$('newsA').innerHTML=t;if(!on)return;
+  $('newsD').children[0].textContent=l.length?`${l.length} annonce${l.length>1?'s':''} importante${l.length>1?'s':''} aujourd’hui${sur?'':' (liste incomplète)'}`:sur?'Aucune annonce importante trouvée aujourd’hui':'Calendrier indisponible : vérifiez les annonces vous-même';
+  $('newsD').children[1].innerHTML=l.map(e=>`<div class="gp${e.heure&&Date.parse(e.heure)<Date.now()?' passe':''}"><span>${esc(e.nom)}</span><b>${esc(e.devise)} ${e.heure?gmt(e.heure):'heure inconnue'}</b></div>`).join('')+(news.erreur?`<p class="mute" style="margin-top:8px">${esc(ERRN[news.erreur]||ERRN.annonces)}</p>`:'');
+}
+const ERRN={cle:'Finance Calendar refuse cette clé. Vérifiez-la dans Réglages.',annonces_quota:'La limite gratuite de Finance Calendar est atteinte. Le calendrier reviendra au prochain renouvellement.',annonces:'Finance Calendar ne répond pas. Nouvel essai dans une heure.'};
+$('actif').addEventListener('change',voirNews);
+setInterval(()=>{if(uid&&!document.hidden)news?.jour===new Date().toISOString().slice(0,10)?voirNews():news?.cle&&chargerNews()},20000);
+$('n-form').onsubmit=async e=>{
+  e.preventDefault();const c=$('n-cle').value.trim(),dit=x=>{$('n-msg').textContent=x};if(!c){dit('Collez d’abord votre clé.');$('n-cle').focus();return}
+  $('n-ok').disabled=true;dit('Test de la clé…');
+  try{news=await B.cleAnnonces(c);newsLe=Date.now();$('n-cle').value='';try{localStorage.setItem(cleNews(),JSON.stringify(news))}catch{}voirNews();dit(news.erreur?ERRN[news.erreur]:'La clé fonctionne. Les annonces du jour sont dans l’onglet Trade.')}catch(x){dit(ERRN[x?.code]||'Échec de l’enregistrement. Réessayez.')}finally{gate()}
+};
+$('n-suppr').onclick=async()=>{if(!deuxFois($('n-suppr'),'Confirmer'))return;try{news=await B.supprimerAnnonces();try{localStorage.removeItem(cleNews())}catch{}voirNews();$('n-msg').textContent='Clé supprimée.'}catch{$('n-msg').textContent='Échec. Réessayez.'}};
 // Limites de perte : résultat net du jour et de la semaine
 function limites(){
   const v=closed().filter(t=>typeof t.pnl==='number'),j=now().slice(0,10),p={a:j,b:j+'~'};
@@ -479,6 +505,7 @@ async function charger(){
   }
   const qui=uid;await lireAttente();if(uid!==qui)return;
   if(!$('p-regl').contains(document.activeElement)){showRules();showDiscipline();voirIA();voirMoi()}voirListes();draw();envoyer();
+  if(!news)try{news=JSON.parse(localStorage.getItem(cleNews()))}catch{}chargerNews();
 }
 function accueil(){
   $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of ONGLETS)$('p-'+x).hidden=true;$('p-login').hidden=false;say('');modeEntree('entrer');
@@ -489,7 +516,7 @@ async function ouvrir(id){
 }
 function quitter(){
   try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  const reste=attente.length;uid=null;trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
+  const reste=attente.length;uid=null;news=null;newsLe=0;voirNews();$('n-cle').value=$('n-msg').textContent='';trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
   if(reste)$('inMsg').textContent=`${reste} trade${reste>1?'s attendent':' attend'} sur cet appareil : reconnectez-vous avec Internet pour l${reste>1?'es':'’'}${reste>1?' ':''}envoyer.`;
 }
 // Comptes

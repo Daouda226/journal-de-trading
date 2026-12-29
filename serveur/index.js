@@ -5,6 +5,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { Buffer } from 'node:buffer';
 import { analyser, IA } from './analyse.js';
 import * as b2 from './stockage.js';
+import * as annonces from './annonces.js';
 import { planAdmin } from './plan.js';
 
 const JOURS = 30, COOKIE = '__Host-session', PHOTO = /^[0-9a-f-]{36}\.(jpg|webp|png)$/, UUID = /^[0-9a-f-]{36}$/;
@@ -340,6 +341,21 @@ async function api(req, env, url) {
       const d = await lireIA(B, moi); delete d[id]; if (d.fournisseur === id) d.fournisseur = 'aucune';
       await ecrire(B, moi, 'ia', d); return json(await vueIA(B, env, moi));
     }
+  }
+  if (quoi === 'annonces') { // calendrier économique
+    const v = await B.prepare("select doc from preferences where compte = ? and cle = 'annonces'").bind(moi).first(), d = v ? JSON.parse(v.doc) : null;
+    if (m === 'GET') {
+      const cle = d && await dechiffrer(env, d.cle); if (!cle) return json(annonces.vue(null));
+      // Un essai par heure au plus, même avec plusieurs onglets
+      if (!annonces.aJour(d) && await compter(B, `annonces:${moi}:` + new Date().toISOString().slice(0, 13), 1, Date.now() + H)) await ecrire(B, moi, 'annonces', await annonces.actualiser(d, cle, Erreur));
+      return json(annonces.vue(d, '…' + cle.slice(-4)));
+    }
+    if (m === 'PUT') {
+      const cle = cleValide((await req.json().catch(() => ({}))).cle), n = await annonces.actualiser({ cle: await chiffrer(env, cle) }, cle, Erreur);
+      if (n.erreur && n.erreur !== 'annonces_quota') throw new Erreur(n.erreur, 502);
+      await ecrire(B, moi, 'annonces', n); return json(annonces.vue(n, '…' + cle.slice(-4)));
+    }
+    if (m === 'DELETE') { await B.prepare("delete from preferences where compte = ? and cle = 'annonces'").bind(moi).run(); return json(annonces.vue(null)) }
   }
   if (quoi === 'photos') {
     if (m === 'POST' && !id) {

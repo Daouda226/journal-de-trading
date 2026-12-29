@@ -107,6 +107,10 @@ Sans Internet, l'application affiche la dernière copie des trades. Un nouveau t
 
 **Réglages > Sauvegarde complète** crée un zip : trades (CSV et JSON), photos et une page `journal.html` à lire sans l'application. L'application ne sait pas encore réimporter ce fichier. L'export CSV de l'Historique copie les trades, sans les photos.
 
+## Annonces économiques
+
+Chaque utilisateur colle sa clé Finance Calendar (offre gratuite « Free Developer », usage personnel) dans **Réglages > Annonces économiques**. Le serveur fait deux demandes par jour et par compte, pour les annonces d'importance haute : États-Unis, zone euro, Allemagne, France, Royaume-Uni et Suisse. L'application avertit 30 minutes avant, selon la devise choisie. Elle ne bloque rien, et le classement peut différer des 3 étoiles d'investing.com. Le lien vers Finance Calendar doit rester visible.
+
 ## Discipline et bilan
 
 - **Réglages > Discipline** : perte maximale par jour et par semaine (alerte à 80 % et à 100 % du résultat net), conditions à cocher avant d'entrer, erreurs à suivre. L'application avertit, elle ne bloque pas.

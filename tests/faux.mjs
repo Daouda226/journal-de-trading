@@ -36,8 +36,18 @@ async function faussB2(u, o) {
   if (u.endsWith('b2_delete_file_version')) { const { fileName, fileId } = JSON.parse(o.body); if (b2.fichiers.get(fileName)?.f !== fileId) return rep({ code: 'file_not_present' }, 400); b2.fichiers.delete(fileName); return rep({}) }
   return rep({ code: 'inattendu' }, 400);
 }
+// Finance Calendar simulé : une annonce dollar dans 20 minutes, une livre dans 3 heures, une allemande sans heure
+export const cal = { cle: 'fc_cle-de-test-000000000001', appels: [], statut: 200 };
+function fauxCalendrier(u, o) {
+  const rep = (x, status = 200) => new Response(JSON.stringify(x), { status }), q = new URL(u).searchParams, j = new Date().toISOString().slice(0, 10); cal.appels.push(Object.fromEntries(q));
+  if (o.headers['X-API-Key'] !== cal.cle) return rep({ code: 'x', error: 'x' }, 401); if (cal.statut !== 200) return rep({ code: 'x', error: 'x' }, cal.statut);
+  const e = (name, country, min, x) => ({ id: name, series_code: 'x', name, country, category: 'economic-indicators', impact: 'high', date: j, release_at_utc: new Date(Date.now() + min * 6e4).toISOString().replace('.000Z', '+00:00'), time_precision: 'exact', all_day: false, status: 'confirmed', ...x });
+  const l = [e('Nonfarm <Payrolls>', 'US', 20), e('BoE Rate', 'GB', 180), e('Petite', 'US', 10, { impact: 'low' }), e('Annulée', 'EU', 5, { status: 'cancelled' }), e('CPI', 'DE', 0, { all_day: true, release_at_utc: null })].filter(x => q.get('country').split(',').includes(x.country));
+  return rep({ from: q.get('from'), to: q.get('to'), count: l.length, total: l.length, truncated: false, events: l, generated_at: null, attribution: {}, free_developer: {} });
+}
 globalThis.fetch = async (u, o = {}) => {
   u = String(u); const g = u.startsWith('https://generativelanguage.googleapis.com/'), a = u.startsWith('https://api.anthropic.com/');
+  if (u.startsWith('https://www.financecalendar.com/')) return fauxCalendrier(u, o);
   if (u.includes('backblazeb2.com')) return faussB2(u, o);
   if (!g && !a) return reel(u, o);
   const rep = (x, status = 200) => new Response(JSON.stringify(x), { status }), h = o.headers;
