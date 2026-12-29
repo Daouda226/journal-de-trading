@@ -61,7 +61,7 @@ textarea{min-height:90px;resize:vertical}
 <main class="w">
 <section id="p-trade"><h2 id="fT">Nouveau trade</h2>
 <div class="two"><div>
-<div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
+<div id="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
 <div class="row"><button type="button" id="bCam">Prendre une photo</button><button type="button" id="bPick">Choisir une image</button><button type="button" id="bClr" hidden>Retirer</button></div>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="pick" type="file" accept="image/*" hidden>
 <div class="duo"><label>Devise<select id="actif" form="f" required></select></label><label>Sens du trade<select id="sens" form="f"><option value="achat">Achat</option><option value="vente">Vente</option></select></label><label>Unité de temps<select id="ut" form="f" required><option value="">Choisir…</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label></div>
@@ -154,7 +154,7 @@ async function shrink(file){
   c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
   return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.85));
 }
-function showPhoto(u){$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
+function showPhoto(u){if(u)$('drop').classList.remove('on');$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
 function resetCmp(){run++;ctl?.abort();sig='';avis=null;$('res').hidden=true;$('res').innerHTML=''}
 async function take(file){
   if(!file)return;
@@ -237,6 +237,8 @@ function clearForm(){edit=null;$('f').reset();dater();$('autreL').hidden=true;re
 $('bCancel').onclick=()=>{clearForm();$('fMsg').textContent=''};
 $('f').onsubmit=async e=>{
   e.preventDefault();if(saving||!db||!loaded)return;
+  // Seul un ancien trade déjà sans photo peut être modifié sans en ajouter une
+  if(!photo&&!photoId&&!(edit&&!trades.find(t=>t.id===edit)?.photo)){$('fMsg').textContent=$('cmpT').textContent='Ajoutez la photo du graphique : elle est obligatoire pour enregistrer.';$('drop').classList.add('on');$('drop').scrollIntoView({block:'center'});return}
   finirAutre();if($('actif').value==='autre'){$('fMsg').textContent='Indiquez le nom de la devise.';$('autre').focus();return}
   const v=Object.fromEntries(F.map(i=>[i,$(i).value.trim()])),msg=$('fMsg');
   for(const i of['pnl']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
