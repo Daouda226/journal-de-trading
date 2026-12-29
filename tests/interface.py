@@ -52,7 +52,7 @@ with sync_playwright() as p:
                 w = [x for d, x in T if d >= debut]; c = N(g.locator('.per article').nth(k).inner_text()); assert ('Aucun trade' if not w else 'Gagnant' if sum(w) > 0 else 'Perdant') in c and (not w or fr(sum(w)) in c), (debut, c, w)
             g.fill('#capital', 'abc'); g.click('#bCap'); assert 'positif' in g.inner_text('#capP')
             g.fill('#capital', '1 000'); g.click('#bCap'); attendre(g, "capA.textContent!=='–'"); assert N(g.inner_text('#capA')) == fr(1000 + net)[1:] and fr(net) in N(g.inner_text('#capP')), g.inner_text('#cap')
-            g.click('[data-per=tout]'); tot = [N(x) for x in g.locator('.gp.tot').all_inner_texts()]; assert fr(sum(x for _, x in T if x > 0)) in tot[0] and fr(sum(x for _, x in T if x < 0)) in tot[1], tot
+            g.click('[data-per=tout]'); assert g.locator('.gp .note').count() == 9 and 'Entrée après confirmation' in g.inner_text('.gp .note'); tot = [N(x) for x in g.locator('.gp.tot').all_inner_texts()]; assert fr(sum(x for _, x in T if x > 0)) in tot[0] and fr(sum(x for _, x in T if x < 0)) in tot[1], tot
             g.click('[data-per=mois]'); g.click('[data-va="1"]'); assert 'novembre' in g.inner_text('.nav').lower() or A.month != 12; g.click('[data-va="-1"]'); assert g.is_disabled('[data-va="-1"]')
             assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'bilan : la page déborde'; g.screenshot(path=str(SORTIE / f'{nom}5.png'), full_page=True)
             g.reload(); attendre(g, "k1.textContent==='9'"); g.click('#t-bilan'); assert g.input_value('#capital') == '1000'

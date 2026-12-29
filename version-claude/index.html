@@ -100,7 +100,7 @@ textarea{min-height:90px;resize:vertical}
 @media(max-width:620px){.per{grid-template-columns:minmax(0,1fr)}}
 .seg button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
 .nav{display:flex;align-items:center;gap:10px;margin-top:12px}.nav b{flex:1;text-align:center}
-.gp{display:flex;justify-content:space-between;gap:12px;padding-block:9px;border-bottom:1px solid var(--line)}.gp b{white-space:nowrap}
+.gp{display:flex;justify-content:space-between;gap:12px;padding-block:9px;border-bottom:1px solid var(--line)}.gp b{white-space:nowrap}.note{display:block;margin-top:2px;overflow-wrap:anywhere;white-space:pre-line}
 .gp.tot{border-bottom:3px solid currentColor;font-size:20px;font-weight:600}
 #curve{width:100%;height:260px;display:block;margin-top:10px}
 .rules{background:var(--soft);border-radius:8px;padding:20px;margin-top:32px}
@@ -320,7 +320,7 @@ function drawCapital(){
 }
 function historiques(v){
   const p=periode(per,recul),w=dans(v,p).slice().reverse(),g=w.filter(t=>t.pnl>0),l=w.filter(t=>t.pnl<0),n=somme(w);
-  const col=(titre,a,c)=>`<div><h3>${titre}</h3><div class="gp tot ${c}"><span>Total (${a.length} trade${a.length>1?'s':''})</span><b>${esc(money(somme(a)))}</b></div>${(toutVoir?a:a.slice(0,20)).map(t=>`<div class="gp"><span>${esc(t.actif)}${t.ut?' '+esc(t.ut):''}<br><span class="mute">${esc(day(t.date))} · ${t.sens==='vente'?'Vente':'Achat'}</span></span><b class="${c}">${esc(money(t.pnl))}</b></div>`).join('')||'<p class="mute" style="margin-top:10px">Rien sur cette période.</p>'}</div>`;
+  const col=(titre,a,c)=>`<div><h3>${titre}</h3><div class="gp tot ${c}"><span>Total (${a.length} trade${a.length>1?'s':''})</span><b>${esc(money(somme(a)))}</b></div>${(toutVoir?a:a.slice(0,20)).map(t=>`<div class="gp"><span>${esc(t.actif)}${t.ut?' '+esc(t.ut):''}<br><span class="mute">${esc(day(t.date))} · ${t.sens==='vente'?'Vente':'Achat'}</span>${t.com?`<span class="note">${esc(t.com)}</span>`:''}</span><b class="${c}">${esc(money(t.pnl))}</b></div>`).join('')||'<p class="mute" style="margin-top:10px">Rien sur cette période.</p>'}</div>`;
   return `<h3 style="margin-top:30px">Historique des gains et des pertes</h3><div class="row seg">${[['semaine','Semaine'],['mois','Mois'],['annee','Année'],['tout','Tout']].map(([k,x])=>`<button data-per="${k}" aria-pressed="${k===per}">${x}</button>`).join('')}</div>
   <div class="nav">${per==='tout'?'':'<button data-va="1" aria-label="Période précédente">←</button>'}<b>${esc(p.n)}<br><span class="${cls(n)}">${etatDe(w,n)}${w.length?' : '+esc(money(n)):''}</span></b>${per==='tout'?'':`<button data-va="-1" aria-label="Période suivante" ${recul?'':'disabled'}>→</button>`}</div>
   <div class="two">${col('Gains',g,'win')}${col('Pertes',l,'loss')}</div>${!toutVoir&&Math.max(g.length,l.length)>20?'<button data-tout style="margin-top:14px">Afficher tous les trades</button>':''}`;
