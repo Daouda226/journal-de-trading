@@ -80,11 +80,7 @@ textarea{min-height:90px;resize:vertical}
 <p class="mute" id="cmpT" role="status" style="margin-top:8px">Ajoutez une photo pour lancer la comparaison.</p>
 <div id="res" hidden></div></div>
 <form id="f" autocomplete="off">
-<label class="full">Stratégie<input id="strat" placeholder="Cassure, rebond…" list="strats"></label><datalist id="strats"></datalist>
-<label>Prix d’entrée<input id="entree" inputmode="decimal"></label>
-<label>Stop loss<input id="sl" inputmode="decimal"></label>
-<label>Take profit<input id="tp" inputmode="decimal"></label>
-<label>Date et heure<input id="date" type="datetime-local"><span class="mute" style="font-weight:400">Vide : maintenant</span></label>
+<label class="full">Date<input id="date" type="date" required></label>
 <label>Résultat<select id="resu"><option value="ouvert">En cours</option><option value="gagne">Réussi</option><option value="perdu">Perdant</option><option value="neutre">Neutre</option></select></label>
 <label>Gain ou perte<input id="pnl" inputmode="decimal" placeholder="Montant"></label>
 <label class="full">Commentaires<textarea id="com" placeholder="Raison de l’entrée, émotions, erreurs, leçon…"></textarea></label>
@@ -102,7 +98,7 @@ textarea{min-height:90px;resize:vertical}
 .empty{background:var(--soft);border-radius:8px;padding:36px 22px;margin-top:18px}
 </style>
 <section id="p-histo" hidden><h2>Historique</h2>
-<div class="tools"><label>Rechercher<input id="q" type="search" placeholder="Stratégie, commentaire"></label><label>Résultat<select id="fr"><option value="">Tous</option><option value="gagne">Réussis</option><option value="perdu">Perdants</option><option value="neutre">Neutres</option><option value="ouvert">En cours</option></select></label><label>Unité de temps<select id="fu"><option value="">Toutes</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label><button id="bCsv">Exporter en CSV</button></div>
+<div class="tools"><label>Rechercher<input id="q" type="search" placeholder="Devise, commentaire"></label><label>Résultat<select id="fr"><option value="">Tous</option><option value="gagne">Réussis</option><option value="perdu">Perdants</option><option value="neutre">Neutres</option><option value="ouvert">En cours</option></select></label><label>Unité de temps<select id="fu"><option value="">Toutes</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label><button id="bCsv">Exporter en CSV</button></div>
 <div class="row" id="cats" role="group" aria-label="Devises"></div>
 <div id="list"></div><button id="more" hidden style="margin-top:16px">Afficher plus</button></section>
 

@@ -1,6 +1,6 @@
 {
 const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const F=['actif','sens','ut','strat','entree','sl','tp','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
+const F=['actif','sens','ut','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
 const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trade','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
 let ia=null;
 let enLigne=false,uid=null,trades=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
@@ -8,7 +8,7 @@ const num=v=>{const n=parseFloat(String(v??'').replace(/[\s\u202f]/g,'').replace
 const money=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+rules.dev;
 const cls=n=>n>0?'win':n<0?'loss':'';
 const p2=n=>String(n).padStart(2,'0'), now=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
-const day=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleString('fr-FR',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})};
+const day=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
 const closed=()=>trades.filter(t=>t.resu!=='ouvert');
 const pic=id=>id?`<img src="${esc(B.lien(id))}" data-p alt="Graphique" loading="lazy">`:'<div></div>';
 const say=t=>{$('note').hidden=!t;$('noteT').textContent=t||''};
@@ -25,7 +25,13 @@ function listerDevises(v=$('actif').value){
   $('actif').innerHTML='<option value="">Choisir…</option>'+(mes.length?`<optgroup label="Vos devises">${mes.map(o).join('')}</optgroup>`:'')+(c.length?`<optgroup label="Courantes">${c.map(o).join('')}</optgroup>`:'')+'<option value="autre">Autre…</option>';
   $('actif').value=v;$('autreL').hidden=v!=='autre';
 }
-const poser=(i,v)=>{if(i==='actif')listerDevises(v==='autre'?'autre':classer(v));else $(i).value=v};
+// La date est celle du jour, sauf si on la change. Elle suit le jour même si la page reste ouverte.
+let dateChoisie=false;
+const dater=v=>{dateChoisie=!!v;$('date').value=(v||now()).slice(0,10)};
+$('date').addEventListener('input',()=>{dateChoisie=!!$('date').value});
+$('date').addEventListener('change',()=>{if(!$('date').value)dater()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!dateChoisie)dater()});
+const poser=(i,v)=>{if(i==='date')dater(v);else if(i==='actif')listerDevises(v==='autre'?'autre':classer(v));else $(i).value=v};
 const finirAutre=()=>{const v=classer($('autre').value);if($('actif').value==='autre'&&v){$('autre').value='';listerDevises(v);gate()}};
 const stats=a=>{const g=a.filter(t=>t.resu==='gagne').length,p=a.filter(t=>t.resu==='perdu').length,v=a.filter(t=>typeof t.pnl==='number');return{g,p,n:g+p,rate:g+p?Math.round(g/(g+p)*100):null,sum:v.reduce((s,t)=>s+t.pnl,0),nv:v.length}};
 
@@ -107,20 +113,22 @@ function verdict(m,total){
 }
 
 // Enregistrement
-function clearForm(){edit=null;$('f').reset();$('autreL').hidden=true;resetCmp();photo=photoId=null;showPhoto('');$('fT').textContent='Nouveau trade';$('bSave').textContent='Enregistrer le trade';$('bCancel').hidden=true;try{sessionStorage.removeItem(CLE+'brouillon')}catch{}}
+function clearForm(){edit=null;$('f').reset();dater();$('autreL').hidden=true;resetCmp();photo=photoId=null;showPhoto('');$('fT').textContent='Nouveau trade';$('bSave').textContent='Enregistrer le trade';$('bCancel').hidden=true;try{sessionStorage.removeItem(CLE+'brouillon')}catch{}}
 $('bCancel').onclick=()=>{clearForm();$('fMsg').textContent=''};
 $('f').onsubmit=async e=>{
   e.preventDefault();if(saving||!enLigne||!loaded)return;
   finirAutre();if($('actif').value==='autre'){$('fMsg').textContent='Indiquez le nom de la devise.';$('autre').focus();return}
   const v=Object.fromEntries(F.map(i=>[i,$(i).value.trim()])),msg=$('fMsg');
-  for(const i of['entree','sl','tp','pnl']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
+  for(const i of['pnl']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
   if(v.resu==='ouvert')v.pnl=null;else if(v.pnl!==null)v.pnl=v.resu==='perdu'?-Math.abs(v.pnl):v.resu==='gagne'?Math.abs(v.pnl):v.pnl;
-  v.date=v.date||now();saving=true;gate();msg.textContent='Enregistrement…';let up=null;
+  const vieux=edit&&trades.find(t=>t.id===edit),jour=dateChoisie&&v.date||now().slice(0,10);
+  v.date=vieux?.date?.slice(0,10)===jour?vieux.date:jour===now().slice(0,10)?now():jour+'T00:00';saving=true;gate();msg.textContent='Enregistrement…';let up=null;
   try{
     const old=edit&&trades.find(t=>t.id===edit);
     if(photo){up=await B.envoyerPhoto(photo)}
     const id=up||photoId||null,same=old&&old.photo===id;
-    const doc={...v,photo:id,sig:sig||(same?old.sig||'':''),avis:avis||(same?old.avis||null:null)};
+    const anciens=Object.fromEntries(['strat','entree','sl','tp'].filter(k=>old?.[k]!=null).map(k=>[k,old[k]])); // champs retirés, gardés s'ils existent
+    const doc={...anciens,...v,photo:id,sig:sig||(same?old.sig||'':''),avis:avis||(same?old.avis||null:null)};
     await B.enregistrer(edit,doc);
     if(old?.photo&&old.photo!==id)B.supprimerPhoto(old.photo).catch(()=>{});
     up=null;clearForm();msg.textContent='Trade enregistré.';await charger();
@@ -137,10 +145,10 @@ function load(id){
 }
 
 // Historique
-const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return trades.filter(t=>(!cat||t.actif===cat)&&(!$('fu').value||t.ut===$('fu').value)&&(!r||t.resu===r)&&(!q||[t.actif,t.strat,t.com].join(' ').toLowerCase().includes(q)))};
+const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return trades.filter(t=>(!cat||t.actif===cat)&&(!$('fu').value||t.ut===$('fu').value)&&(!r||t.resu===r)&&(!q||[t.actif,t.com].join(' ').toLowerCase().includes(q)))};
 function drawList(){
   const a=pool();
-  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t">${pic(t.photo)}<div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3><p class="mute">${esc([day(t.date),t.strat].filter(Boolean).join(' · '))}</p>${t.entree!=null||t.sl!=null||t.tp!=null?`<p class="mute">Entrée ${esc(t.entree??'–')} · Stop ${esc(t.sl??'–')} · Objectif ${esc(t.tp??'–')}</p>`:''}${t.com?`<p>${esc(t.com)}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}<div class="row"><button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button><button data-rm="${esc(t.id)}">Supprimer</button></div></div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
+  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t">${pic(t.photo)}<div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3><p class="mute">${esc(day(t.date))}</p>${t.com?`<p>${esc(t.com)}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}<div class="row"><button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button><button data-rm="${esc(t.id)}">Supprimer</button></div></div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
     :`<div class="empty"><h3>${trades.length?'Aucun trade ne correspond':loaded?'Votre historique est vide':'Chargement…'}</h3>${loaded&&!trades.length?'<p>Commencez par saisir vos anciens trades avec leur photo : la comparaison devient utile à partir de quelques dizaines de trades clôturés.</p>':''}</div>`;
   $('more').hidden=a.length<=shown;
 }
@@ -154,8 +162,8 @@ $('list').onclick=async e=>{
 };
 document.addEventListener('click',e=>{if(e.target.matches?.('img[data-p]')){$('zImg').src=e.target.src;$('zoom').showModal()}});$('zClose').onclick=()=>$('zoom').close();
 $('bCsv').onclick=()=>{
-  const c=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^-?[\d,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},k=['date','actif','sens','ut','strat','entree','sl','tp','resu','pnl','com'];
-  const texte='\ufeff'+[['Date','Devise','Sens','Unité','Stratégie','Entrée','Stop','Objectif','Résultat','Gain ou perte','Commentaires'].map(c).join(';'),...pool().map(t=>k.map(x=>c(x==='resu'?RES[t.resu]:typeof t[x]==='number'?String(t[x]).replace('.',','):t[x])).join(';'))].join('\r\n'),l=document.createElement('a');l.href=URL.createObjectURL(new Blob([texte],{type:'text/csv'}));l.download='journal-trading.csv';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),5000)
+  const c=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^-?[\d,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},k=['date','actif','sens','ut','resu','pnl','com'];
+  const texte='\ufeff'+[['Date','Devise','Sens','Unité','Résultat','Gain ou perte','Commentaires'].map(c).join(';'),...pool().map(t=>k.map(x=>c(x==='resu'?RES[t.resu]:typeof t[x]==='number'?String(t[x]).replace('.',','):t[x])).join(';'))].join('\r\n'),l=document.createElement('a');l.href=URL.createObjectURL(new Blob([texte],{type:'text/csv'}));l.download='journal-trading.csv';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),5000)
 };
 
 // Bilan
@@ -164,7 +172,7 @@ function drawBilan(){
   const a=closed(),v=a.filter(t=>typeof t.pnl==='number').sort((x,y)=>String(x.date).localeCompare(y.date));
   if(!a.length){$('bil').innerHTML='<div class="empty"><h3>Pas encore de trade clôturé</h3><p>La courbe de vos résultats apparaîtra ici.</p></div>';return}
   const gs=v.filter(t=>t.pnl>0),ps=v.filter(t=>t.pnl<0),sg=gs.reduce((s,t)=>s+t.pnl,0),sp=-ps.reduce((s,t)=>s+t.pnl,0);
-  $('bil').innerHTML=`${v.length>1?'<h3 style="margin-top:16px">Résultat cumulé</h3><svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p><div class="two">${group('strat','Réussite par stratégie')}${group('actif','Réussite par devise')}${group('ut','Réussite par unité de temps')}</div>`;
+  $('bil').innerHTML=`${v.length>1?'<h3 style="margin-top:16px">Résultat cumulé</h3><svg id="curve" role="img" aria-label="Courbe du résultat cumulé"></svg>':''}<p style="margin-top:10px">${gs.length?`Gain moyen <b class="win">${esc(money(sg/gs.length))}</b>. `:''}${ps.length?`Perte moyenne <b class="loss">${esc(money(-sp/ps.length))}</b>. `:''}${sp&&sg?`Pour 1 ${esc(rules.dev)} perdu, vous gagnez <b>${(sg/sp).toLocaleString('fr-FR',{maximumFractionDigits:2})} ${esc(rules.dev)}</b>.`:''}</p><div class="two">${group('actif','Réussite par devise')}${group('ut','Réussite par unité de temps')}</div>`;
   const el=$('curve');if(!el)return;const W=el.clientWidth,H=260;if(!W)return;
   let s=0;const y=[0,...v.map(t=>s+=t.pnl)],lo=Math.min(...y),hi=Math.max(...y),Y=n=>18+(hi-n)/((hi-lo)||1)*(H-36),X=i=>4+i/(y.length-1)*(W-8);
   el.setAttribute('viewBox',`0 0 ${W} ${H}`);
@@ -206,12 +214,11 @@ function draw(){
   const s=stats(closed());$('k1').textContent=closed().length;$('k2').textContent=s.rate===null?'–':s.rate+' %';$('k3').textContent=s.nv?money(s.sum):'–';$('k4').textContent=trades.length-closed().length;
   const ds=devises();if(!ds.some(x=>x[0]===cat))cat='';listerDevises();
   $('cats').hidden=!ds.length;$('cats').innerHTML=[['',trades.length],...ds].map(([d,n])=>`<button type="button" data-cat="${esc(d)}" aria-pressed="${d===cat}">${esc(d||'Toutes')} (${n})</button>`).join('');
-  $('strats').innerHTML=[...new Set(trades.map(t=>t.strat).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('');
   drawList();if(!$('p-bilan').hidden)drawBilan();gate();
 }
 
 // Brouillon : Android peut recharger la page pendant la prise de photo.
-const brouillon=()=>{try{sessionStorage.setItem(CLE+'brouillon',JSON.stringify({f:Object.fromEntries(F.map(i=>[i,$(i).value])),edit}))}catch{}};
+const brouillon=()=>{try{sessionStorage.setItem(CLE+'brouillon',JSON.stringify({f:Object.fromEntries(F.map(i=>[i,i==='date'&&!dateChoisie?null:$(i).value])),edit}))}catch{}};
 $('f').addEventListener('input',brouillon);for(const i of['sens','actif','ut','autre'])$(i).addEventListener('change',brouillon);
 function reprendre(){
   let d;try{d=JSON.parse(sessionStorage.getItem(CLE+'brouillon'))}catch{}
@@ -254,7 +261,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid&&!ctl
 let inst;addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;$('bInst').hidden=false});
 $('bInst').onclick=async()=>{$('bInst').hidden=true;await inst?.prompt()};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-showRules();gate();
+showRules();dater();gate();
 (async()=>{
   try{localStorage.getItem(CLE+'dernier')?await ouvrir('moi'):await B.donnees().then(()=>ouvrir('moi'))}catch{accueil()}
 })();
