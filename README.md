@@ -6,8 +6,8 @@ Application pour enregistrer ses trades avec la photo du graphique, puis compare
 | --- | --- |
 | Site et serveur (`public/`, `serveur/`) | Cloudflare Workers |
 | Trades et règles | Cloudflare D1 |
-| Photos | Cloudflare R2 |
-| Comparaison | API Claude (crédit payant) |
+| Photos | Cloudflare Workers KV |
+| Comparaison | API Claude (crédit payant, facultatif) |
 | Fabrication de l'APK (`android/`) | GitHub Actions |
 
 Les noms des menus ci-dessous peuvent changer légèrement.
@@ -15,15 +15,15 @@ Les noms des menus ci-dessous peuvent changer légèrement.
 ## 1. Mettre le site en ligne
 
 1. Envoyez ce dépôt sur GitHub, en **privé**.
-2. Sur https://dash.cloudflare.com, ouvrez **R2** et activez-le. Cloudflare demande un moyen de paiement, même pour l'offre gratuite.
+2. Créez un compte gratuit sur https://dash.cloudflare.com. Restez sur l'offre gratuite : aucune carte n'est nécessaire.
 3. Ouvrez **Workers & Pages**, créez une application à partir de votre dépôt GitHub et gardez le nom `journal-de-trading`. Commande de build : vide. Commande de déploiement : `npx wrangler deploy`.
-4. Déployez. La base D1 et le dossier R2 sont créés automatiquement.
+4. Déployez. La base D1 et l'espace KV des photos sont créés automatiquement.
 5. Dans les réglages du Worker, section **Variables and Secrets**, ajoutez ces valeurs de type **Secret** :
    - `MOT_DE_PASSE` : votre mot de passe pour ouvrir l'application, 12 caractères minimum ;
    - `ANTHROPIC_API_KEY` : votre clé API Claude, créée sur https://platform.claude.com. Sans elle, tout marche sauf la comparaison.
 6. Ouvrez l'adresse du site, du type `https://journal-de-trading.votre-nom.workers.dev`, et connectez-vous.
 
-Si le déploiement ne crée pas la base ou le dossier, créez-les dans le tableau de bord avec les noms écrits dans `wrangler.jsonc`, ajoutez `"database_id"` à côté de `"database_name"`, puis redéployez.
+Si le déploiement ne crée pas la base ou l'espace KV, créez-les dans le tableau de bord. Dans `wrangler.jsonc`, ajoutez `"database_id"` à côté de `"database_name"` et `"id"` à côté de `"binding": "PHOTOS"`, puis redéployez.
 
 ## 2. Fabriquer l'APK
 
@@ -44,6 +44,10 @@ Ce script crée la clé de signature dans `~/journal-cle-android`. **Gardez une 
 5. Envoyez l'APK sur le téléphone, ouvrez-le et autorisez l'installation depuis cette source.
 
 L'APK affiche le site en plein écran avec le moteur de Chrome, qui doit être installé. Quand le site change, l'application suit : inutile de refaire l'APK, sauf si l'adresse change. Si une barre d'adresse apparaît, vérifiez `EMPREINTE_APK`.
+
+## Limites gratuites
+
+Photos : 1 Go au total et 1 000 enregistrements par jour. Si une limite est atteinte, l'enregistrement échoue, rien n'est facturé.
 
 ## Réglages facultatifs
 

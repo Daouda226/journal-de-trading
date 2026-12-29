@@ -101,24 +101,24 @@ async function api(req, env, url) {
       const o = new Uint8Array(await req.arrayBuffer());
       if (o.length > 3e6 || o[0] !== 0xff || o[1] !== 0xd8) throw new Erreur('image');
       const nom = randomUUID() + '.jpg';
-      await env.PHOTOS.put(nom, o, { httpMetadata: { contentType: 'image/jpeg' } });
+      await env.PHOTOS.put(nom, o);
       return json({ id: nom });
     }
     if (PHOTO.test(id || '')) {
       if (m === 'DELETE') { await env.PHOTOS.delete(id); return json({ ok: true }) }
       if (m === 'GET') {
-        const o = await env.PHOTOS.get(id); if (!o) throw new Erreur('image', 404);
-        return new Response(o.body, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+        const o = await env.PHOTOS.get(id, 'stream'); if (!o) throw new Erreur('image', 404);
+        return new Response(o, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
       }
     }
   }
   if (m === 'POST' && quoi === 'analyse') {
     if (!env.ANTHROPIC_API_KEY) throw new Erreur('cle', 500);
     const f = await req.formData().catch(() => { throw new Erreur('requete') }), images = [];
-    // Une image est soit un nouveau fichier, soit le nom d'une photo déjà dans R2
+    // Une image est soit un nouveau fichier, soit le nom d'une photo déjà enregistrée
     for (const x of f.getAll('image').slice(0, 6)) {
       let o;
-      if (typeof x === 'string') { if (!PHOTO.test(x)) throw new Erreur('image'); const p = await env.PHOTOS.get(x); if (!p) throw new Erreur('photo_absente', 404); o = await p.arrayBuffer() } else o = await x.arrayBuffer();
+      if (typeof x === 'string') { if (!PHOTO.test(x)) throw new Erreur('image'); o = await env.PHOTOS.get(x, 'arrayBuffer'); if (!o) throw new Erreur('photo_absente', 404) } else o = await x.arrayBuffer();
       const b = Buffer.from(o); if (b.length > 3e6 || b[0] !== 0xff || b[1] !== 0xd8) throw new Erreur('image');
       images.push(b.toString('base64'));
     }

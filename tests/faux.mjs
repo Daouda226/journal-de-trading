@@ -1,4 +1,4 @@
-// Imite Cloudflare pour les tests : D1 sur SQLite, R2 en mémoire, API Claude simulée
+// Imite Cloudflare pour les tests : D1 sur SQLite, KV en mémoire, API Claude simulée
 import { DatabaseSync } from 'node:sqlite';
 export function environnement(extra = {}) {
   const db = new DatabaseSync(':memory:');
@@ -6,11 +6,11 @@ export function environnement(extra = {}) {
     const q = () => db.prepare(sql), all = () => (/^\s*(select)|returning/i.test(sql) ? q().all(...a) : (q().run(...a), []));
     return { bind: (...b) => prep(sql, b), all: async () => ({ results: all() }), first: async () => all()[0] ?? null, run: async () => { all() }, _all: all };
   };
-  const r2 = new Map();
+  const kv = new Map();
   return {
-    MOT_DE_PASSE: 'mot-de-passe-de-test', ANTHROPIC_API_KEY: 'test', _r2: r2, _db: db,
+    MOT_DE_PASSE: 'mot-de-passe-de-test', ANTHROPIC_API_KEY: 'test', _kv: kv, _db: db,
     BASE: { prepare: s => prep(s), batch: async l => l.map(x => ({ results: x._all() })) },
-    PHOTOS: { put: async (k, v) => { r2.set(k, v) }, delete: async k => { r2.delete(k) }, get: async k => r2.has(k) ? { body: r2.get(k), arrayBuffer: async () => { const v = r2.get(k); return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) } } : null },
+    PHOTOS: { put: async (k, v) => { kv.set(k, new Uint8Array(v)) }, delete: async k => { kv.delete(k) }, get: async (k, type) => !kv.has(k) ? null : type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer },
     ...extra,
   };
 }

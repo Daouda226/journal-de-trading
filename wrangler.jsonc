@@ -1,5 +1,5 @@
 {
-  // Site, serveur, base D1 et photos R2. La base et le dossier R2 sont créés au premier déploiement.
+  // Site, serveur, base D1 et photos dans KV. La base et l'espace KV sont créés au premier déploiement.
   "name": "journal-de-trading",
   "main": "serveur/index.js",
   "compatibility_date": "2026-12-01",
@@ -7,6 +7,6 @@
   "keep_vars": true,
   "assets": { "directory": "public", "run_worker_first": ["/api/*", "/.well-known/*"] },
   "d1_databases": [{ "binding": "BASE", "database_name": "journal-de-trading" }],
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "journal-de-trading-photos" }],
+  "kv_namespaces": [{ "binding": "PHOTOS" }],
   "observability": { "enabled": true }
 }

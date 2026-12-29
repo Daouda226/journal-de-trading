@@ -19,9 +19,9 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.t
 
 // Photo
 async function shrink(file){
-  const im=await createImageBitmap(file),k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  const im=await createImageBitmap(file),k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement('canvas');
   c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-  return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.85));
+  return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(Error('image')),'image/jpeg',.8));
 }
 function showPhoto(u){$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
 function resetCmp(){run++;ctl?.abort();sig='';avis=null;$('res').hidden=true;$('res').innerHTML=''}
