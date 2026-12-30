@@ -58,6 +58,7 @@ globalThis.fetch = async (u, o = {}) => {
   if (!o.method) return g ? rep({ models: [['gemini-3.8-flash', 'Gemini 3.8 Flash'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'], ['gemini-3.1-flash-image', 'Image'], ['gemma-4', 'Gemma']].map(([n, d]) => ({ name: 'models/' + n, displayName: d, supportedGenerationMethods: ['generateContent'] })) }) : rep({ data: [{ id: 'claude-sonnet-5-6', display_name: 'Claude Sonnet 5.6' }] });
   const b = JSON.parse(o.body), p = g ? b.contents[0].parts : b.messages[0].content, t = p.at(-1).text, n = p.length - 1;
   appels.push({ n, t, u, b, images: p.slice(0, -1).map(x => g ? x.inline_data.data : x.source.data) });
+  if (ia.panne?.[0].test(u)) return rep({ error: { message: 'high demand' } }, ia.panne[1]);
   if (ia.reponse) return rep(ia.reponse.corps, ia.reponse.status);
   const x = JSON.stringify(t.startsWith('La première') ? { comparaisons: [1, 2, 3, 4].map(n => ({ n, score: 90 - n * 5, commun: 'Rejet <b>net</b>.', difference: 'Volatilité.' })) }
     : t.startsWith("L'image") ? { lisible: true, description: 'Tendance haussière, repli', semblables: [0, 1, 2, 3, 4, 5, 6, 99].map(i => ({ i, score: 78 - i * 4, raison: 'Même structure.' })) }

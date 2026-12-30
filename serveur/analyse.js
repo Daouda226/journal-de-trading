@@ -20,9 +20,9 @@ function preparer(mode, n, candidats) {
   return null
 }
 
-const lire = async (Erreur, u, o) => {
+const lire = async (Erreur, u, o, delai = 120_000) => {
   let r;
-  try { r = await fetch(u, { signal: AbortSignal.timeout(120_000), ...o }) } catch (e) { console.error(e); throw new Erreur('occupe', 502) }
+  try { r = await fetch(u, { signal: AbortSignal.timeout(delai), ...o }) } catch (e) { console.error(e); throw Object.assign(new Erreur('occupe', 502), { lent: e?.name === 'TimeoutError' }) }
   return [r, await r.json().catch(() => ({}))];
 };
 
@@ -45,6 +45,10 @@ function echecClaude(r, j, Erreur) {
   return new Erreur(r.status === 429 || r.status >= 500 ? 'occupe' : 'inconnu', 502);
 }
 
+// Modèles Gemini en panne, évités pendant 5 minutes pour ne pas attendre à chaque étape
+const enPanne = new Map(), PAUSE = 5 * 60_000;
+const passager = e => e?.message === 'occupe' || e?.message === 'quota';
+
 export const IA = {
   gemini: {
     defaut: 'gemini-3.8-flash',
@@ -53,14 +57,30 @@ export const IA = {
       if (!r.ok) throw echecGemini(r, j, Erreur);
       return (j.models || []).filter(m => m.supportedGenerationMethods?.includes('generateContent') && /^models\/gemini-/.test(m.name) && !/image|tts|audio|live|embedding|robotics|computer/.test(m.name)).map(m => ({ id: m.name.slice(7), nom: m.displayName || m.name.slice(7) }));
     },
-    async demander({ cle, modele }, p, images, Erreur) {
+    // Le modèle choisi, un second essai s'il est surchargé, puis un modèle Flash-Lite
+    async demander(ia, p, images, Erreur) {
+      const evite = enPanne.get(ia.modele) > Date.now(); let echec;
+      for (let i = 0; i < 2 && !evite; i++) {
+        try { return { t: await this.essayer(ia, p, images, Erreur, 45_000) } } catch (e) {
+          if (!passager(e)) throw e;
+          echec = e; if (e.message === 'quota' || e.lent) break;
+          if (!i) await new Promise(ok => setTimeout(ok, 1500));
+        }
+      }
+      if (echec?.message === 'occupe') enPanne.set(ia.modele, Date.now() + PAUSE);
+      const version = m => parseFloat(m.id.slice(7)), secours = (await this.modeles(ia.cle, Erreur).catch(() => [])).filter(m => /^gemini-[\d.]+-flash-lite$/.test(m.id) && m.id !== ia.modele).sort((a, b) => version(b) - version(a)).slice(0, 2);
+      for (const m of secours) try { return { t: await this.essayer({ ...ia, modele: m.id }, p, images, Erreur, 60_000), secours: m.nom } } catch (e) { if (!passager(e) && e.message !== 'modele') throw e; echec ||= e }
+      if (evite) return { t: await this.essayer(ia, p, images, Erreur, 45_000) };
+      throw echec;
+    },
+    async essayer({ cle, modele }, p, images, Erreur, delai) {
       const [r, j] = await lire(Erreur, `${GOOGLE}/${modele}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': cle },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [...images.map(({ type, data }) => ({ inline_data: { mime_type: type, data } })), { text: p.prompt }] }],
           generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: p.schema } }, maxOutputTokens: 16000 },
         }),
-      });
+      }, delai);
       if (!r.ok) throw echecGemini(r, j, Erreur);
       const c = j.candidates?.[0];
       if (j.promptFeedback?.blockReason || /SAFETY|PROHIBITED|BLOCKLIST|RECITATION/.test(c?.finishReason || '')) throw new Erreur('refus', 502);
@@ -86,7 +106,7 @@ export const IA = {
       });
       if (!r.ok) throw echecClaude(r, j, Erreur);
       if (j.stop_reason === 'refusal') throw new Erreur('refus', 502);
-      return j.content?.find(b => b.type === 'text')?.text;
+      return { t: j.content?.find(b => b.type === 'text')?.text };
     },
   },
 };
@@ -95,6 +115,6 @@ export async function analyser(ia, mode, images, candidats, autorise, Erreur) {
   const p = preparer(mode, images.length, candidats.slice(0, 150).map(s => String(s).slice(0, 700).replace(/\s+/g, ' ')));
   if (!p) throw new Erreur('requete');
   if (!await autorise()) throw new Erreur('limite', 429);
-  const t = await IA[ia.fournisseur].demander(ia, p, images, Erreur);
-  try { return JSON.parse(t) } catch { console.error('Réponse illisible'); throw new Erreur('inconnu', 502) }
+  const { t, secours } = await IA[ia.fournisseur].demander(ia, p, images, Erreur);
+  try { const o = JSON.parse(t); return secours ? { ...o, secours } : o } catch { console.error('Réponse illisible'); throw new Erreur('inconnu', 502) }
 }

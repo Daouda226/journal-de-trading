@@ -149,6 +149,12 @@ assert.deepEqual(appels.at(-1).images, [Buffer.from([0xff, 0xd8, 9]).toString('b
 assert.match(appels.at(-1).u, /gemini-3\.8-flash:generateContent$/); assert.equal(appels.at(-1).b.generationConfig.responseFormat.text.schema.type, 'object');
 assert.equal((await an('autre', [neuf])).j.erreur, 'requete'); assert.equal((await an('chercher', [crypto.randomUUID() + '.jpg'])).j.erreur, 'photo_absente');
 for (const [status, corps, code] of [[429, { error: { message: 'RESOURCE_EXHAUSTED' } }, 'quota'], [404, {}, 'modele'], [503, {}, 'occupe'], [400, { error: { message: 'User location is not supported for the API use.' } }, 'pays'], [200, { promptFeedback: { blockReason: 'SAFETY' } }, 'refus'], [200, {}, 'inconnu']]) { ia.reponse = { status, corps }; assert.equal((await an('chercher', [neuf])).j.erreur, code) }
+// Modèle surchargé : deux essais, puis Flash-Lite, et le modèle en panne est évité ensuite
+{ ia.reponse = null; const essais = async f => { const n = appels.length, r = await f(); return [r.j, appels.slice(n).map(a => a.u.match(/models\/(.*):/)[1])] }, F = 'gemini-3.8-flash', L = 'gemini-3.5-flash-lite', reelle = Date.now;
+  Date.now = () => reelle() + 6 * 60_000; ia.panne = [/3\.8-flash:/, 503]; let [j, m] = await essais(() => an('chercher', [neuf])); assert.deepEqual([j.lisible, j.secours, m], [true, 'Gemini 3.5 Flash-Lite', [F, F, L]]);
+  [j, m] = await essais(() => an('chercher', [neuf])); assert.deepEqual([j.secours, m], ['Gemini 3.5 Flash-Lite', [L]]);
+  Date.now = () => reelle() + 12 * 60_000; ia.panne = [/3\.8-flash:/, 429]; [j, m] = await essais(() => an('chercher', [neuf])); assert.deepEqual([j.secours, m], ['Gemini 3.5 Flash-Lite', [F, L]]);
+  ia.panne = null; [j, m] = await essais(() => an('chercher', [neuf])); assert.deepEqual([j.secours, m], [undefined, [F]]); Date.now = reelle }
 // Claude, puis retour possible à Gemini sans ressaisir la clé
 assert.equal((await reg({ fournisseur: 'claude', modele: 'claude-sonnet-5-6', cle: CLE.claude })).s, 200);
 for (const [status, corps, code] of [[400, { error: { message: 'Your credit balance is too low' } }, 'credits'], [200, { stop_reason: 'refusal' }, 'refus']]) { ia.reponse = { status, corps }; assert.equal((await an('chercher', [neuf])).j.erreur, code) }
