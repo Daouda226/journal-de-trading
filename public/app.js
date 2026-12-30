@@ -89,7 +89,34 @@ async function prendreV(file){
   try{const b=await shrink(file);resetCmp();vPhoto=b;if(vUrl)URL.revokeObjectURL(vUrl);vUrl=URL.createObjectURL(b.grande);voirV(vUrl)}catch{$('cmpT').textContent=illisible(file)}
 }
 function viderTrader(){resetCmp();vPhoto=null;voirV('');puces('conds',mesConds(),[])}
-$('vCamB').onclick=()=>{brouillon();$('vCam').click()};$('vPickB').onclick=()=>$('vPick').click();
+// Sur ordinateur, « Prendre une photo » devient une capture d'écran chargée aussitôt
+const ordi=!!navigator.mediaDevices?.getDisplayMedia&&matchMedia('(hover:hover) and (pointer:fine)').matches&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+async function capturer(bouton,dire,charger){
+  let flux;dire('');bouton.disabled=true;
+  try{
+    const o={video:{displaySurface:'window',cursor:'never',width:{max:3840},height:{max:2400}},audio:false,selfBrowserSurface:'exclude',monitorTypeSurfaces:'include',surfaceSwitching:'exclude'};
+    // Garde le journal au premier plan après le choix de la fenêtre
+    try{if(window.CaptureController?.prototype.setFocusBehavior){const c=new CaptureController();c.setFocusBehavior('no-focus-change');o.controller=c}}catch{}
+    flux=await navigator.mediaDevices.getDisplayMedia(o);
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=flux;
+    await Promise.race([new Promise((ok,non)=>{v.onloadeddata=ok;v.onerror=non;v.play().catch(()=>{})}),new Promise((_,non)=>setTimeout(()=>non(Error('image')),10000))]);
+    // La première image peut encore montrer la fenêtre de choix du navigateur
+    await new Promise(ok=>setTimeout(ok,500));
+    const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;if(!c.width)throw Error('image');
+    c.getContext('2d').drawImage(v,0,0);flux.getTracks().forEach(t=>t.stop());
+    const b=await new Promise(ok=>c.toBlob(ok,'image/png'));if(!b)throw Error('image');
+    await charger(new File([b],'capture.png',{type:'image/png'}));
+  }catch(e){
+    if(e?.name==='NotAllowedError'&&!/system/i.test(e.message))return;
+    dire(e?.name==='NotAllowedError'||e?.name==='NotFoundError'||e?.name==='NotReadableError'?'Votre ordinateur bloque la capture d’écran. Sur Mac : Réglages Système, Confidentialité et sécurité, Enregistrement de l’écran, activez votre navigateur, puis relancez-le.':'La capture n’a pas abouti. Réessayez, ou copiez une capture et collez-la ici.');
+  }finally{flux?.getTracks().forEach(t=>t.stop());bouton.disabled=false}
+}
+if(ordi){
+  for(const i of['vCamB','bCam','bCam2'])$(i).textContent='Capturer l’écran';
+  $('vDropT').querySelector('p').textContent='Capturez la fenêtre de votre graphique, choisissez une image, ou collez-la ici.';
+  $('dropT').querySelector('p').firstChild.textContent='Obligatoire. Capturez la fenêtre de votre graphique, choisissez une image, ou collez-la ici.';
+}
+$('vCamB').onclick=()=>{if(ordi)return capturer($('vCamB'),t=>{$('cmpT').textContent=t;if(!t)gate()},prendreV);brouillon();$('vCam').click()};$('vPickB').onclick=()=>$('vPick').click();
 for(const i of['vCam','vPick'])$(i).onchange=e=>{prendreV(e.target.files[0]);e.target.value=''};
 $('vClr').onclick=()=>{resetCmp();vPhoto=null;voirV('')};
 $('vDrop').ondragover=e=>{e.preventDefault();$('vDrop').classList.add('on')};$('vDrop').ondragleave=()=>$('vDrop').classList.remove('on');
@@ -104,7 +131,7 @@ $('vGo').onclick=()=>{
   if(vPhoto){photo=vPhoto;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=URL.createObjectURL(photo.grande);showPhoto(prevUrl)}
   poser('actif',$('vActif').value);$('sens').value=$('vSens').value;$('ut').value=$('vUt').value;$('fMsg').textContent='';voirPrep();viderTrader();tab('trade');brouillon();gate();scrollTo(0,0);
 };
-const illisible=file=>/hei[cf]/i.test(file.type+' '+file.name)?'Ce navigateur ne lit pas le format HEIC. Utilisez « Prendre une photo », une capture d’écran, ou enregistrez la photo en JPG.':'Cette image ne peut pas être lue. Essayez en JPG, PNG ou WebP.';
+const illisible=file=>/hei[cf]/i.test(file.type+' '+file.name)?'Ce navigateur ne lit pas le format HEIC. Utilisez une capture d’écran, ou enregistrez la photo en JPG.':'Cette image ne peut pas être lue. Essayez en JPG, PNG ou WebP.';
 // Photo de sortie, liste de contrôle et erreurs
 let prev2Url='';
 function voirSortie(u){$('prev2').hidden=$('bClr2').hidden=!u;if(u)$('prev2').src=u;else $('prev2').removeAttribute('src')}
@@ -112,7 +139,7 @@ async function prendreSortie(file){
   if(!file)return;
   try{const b=await shrink(file);deconfirmer();photo2=b;photo2Id=null;if(prev2Url)URL.revokeObjectURL(prev2Url);prev2Url=URL.createObjectURL(b.grande);voirSortie(prev2Url)}catch{$('fMsg').textContent=illisible(file)}
 }
-$('bCam2').onclick=()=>$('cam2').click();$('bPick2').onclick=()=>$('pick2').click();
+$('bCam2').onclick=()=>ordi?capturer($('bCam2'),t=>$('fMsg').textContent=t,prendreSortie):$('cam2').click();$('bPick2').onclick=()=>$('pick2').click();
 for(const i of['cam2','pick2'])$(i).onchange=e=>{prendreSortie(e.target.files[0]);e.target.value=''};
 $('bClr2').onclick=()=>{deconfirmer();photo2=photo2Id=null;voirSortie('')};
 const coches=i=>[...$(i).querySelectorAll('input:checked')].map(x=>x.value);
@@ -124,7 +151,7 @@ function voirCloture(){
 // Reprend les listes des réglages en gardant ce qui est déjà coché
 function voirListes(c=coches('conds'),e=coches('errs')){puces('conds',mesConds(),c);puces('errs',[...new Set([...mesErreurs(),...e])],e);voirCloture()}
 $('resu').addEventListener('change',voirCloture);
-$('bCam').onclick=()=>{brouillon();$('cam').click()};$('bPick').onclick=()=>$('pick').click();
+$('bCam').onclick=()=>{if(ordi)return capturer($('bCam'),t=>$('fMsg').textContent=t,take);brouillon();$('cam').click()};$('bPick').onclick=()=>$('pick').click();
 for(const i of['cam','pick'])$(i).onchange=e=>{take(e.target.files[0]);e.target.value=''};
 $('bClr').onclick=()=>{oublier(true);photo=photoId=null;showPhoto('')};
 addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f&&!$('p-trade').hidden){e.preventDefault();take(f)}else if(f&&!$('p-trader').hidden){e.preventDefault();prendreV(f)}});
