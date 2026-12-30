@@ -107,6 +107,10 @@ Sans Internet, l'application affiche la dernière copie des trades. Un nouveau t
 
 **Réglages > Sauvegarde complète** crée un zip : trades (CSV et JSON), photos et une page `journal.html` à lire sans l'application. L'application ne sait pas encore réimporter ce fichier. L'export CSV de l'Historique copie les trades, sans les photos.
 
+## Onglets
+
+**Trader** sert avant l'entrée : comparaison à l'historique, conditions à cocher, boutons Acheter et Vendre. **Enregistrer dans Mes trades** reprend la photo, la devise, l'avis et les conditions. **Mes trades** sert à saisir ou clôturer un trade ; l'avis s'efface si la photo, la devise, le sens ou l'unité de temps change.
+
 ## Trader avec MetaTrader 5
 
 Les boutons **Acheter** et **Vendre** de l'application envoient une demande au serveur. Le programme `public/JournalDeTrading.mq5`, actif dans MT5 sur un ordinateur, la récupère, vérifie de nouveau le plan, puis passe l'ordre avec stop et objectif.
