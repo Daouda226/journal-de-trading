@@ -90,6 +90,13 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;paddi
 #p-login h2,#p-login>.mute,#inMsg{text-align:center}#inMsg:empty{display:none}
 #p-login button{width:100%}
 body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
+/* Trader sur ordinateur : trois blocs côte à côte, le bouton sous les deux derniers */
+@media(min-width:960px){
+.tri{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}.triD{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.tri .cmpB,.tri #conds,.tri #mt{border:1px solid var(--line);border-radius:8px;padding:18px;margin:0}
+.tri .cmpB>h3,.tri #conds legend,.tri #mt h2{font-size:18px;line-height:1.3;font-weight:600;margin:0}.tri #conds legend{float:left;width:100%;margin-bottom:10px}.tri #conds>div{clear:both}
+.tri .goB{grid-column:1/-1}.tri #conds[hidden]+#mt{grid-column:1/-1}.tri .drop{min-height:220px}.tri .photoBtns button{flex:1 1 0;padding-inline:8px}#vClr:not([hidden]){flex-basis:100%}.tri #mtO button{flex:1 1 100px}
+}
 </style>
 <main class="w">
 <section id="p-login" hidden><h2 id="inT">Connexion</h2><p class="mute" id="inAide" style="margin-top:6px" hidden></p>
@@ -101,7 +108,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <div><button class="main" id="bIn">Se connecter</button></div><p class="mute" id="inMsg" role="status"></p>
 <div class="row" style="margin:0"><button type="button" id="bMode" hidden>Créer un compte</button><button type="button" id="bOubli">Mot de passe oublié ?</button></div></form></section>
 <section id="p-trader" hidden><div id="alerte" role="status" hidden></div><div id="news" hidden><div id="newsA" role="alert"></div><details id="newsD"><summary></summary><div></div><p class="mute" style="margin-top:8px">Données : <span id="newsS"></span>. À comparer avec <a href="https://www.investing.com/economic-calendar" target="_blank" rel="noopener">investing.com</a>.</p></details></div><h2>Trader</h2>
-<div class="two"><div><h3>Comparer à mon historique</h3>
+<div class="two tri"><div class="cmpB"><h3>Comparer à mon historique</h3>
 <div id="vDrop" class="drop" style="margin-top:10px"><div id="vDropT"><h3>Photo du graphique</h3><p class="mute">Photographiez votre graphique, choisissez une capture, ou collez-la ici.</p></div><img id="vPrev" alt="Graphique à comparer" hidden></div>
 <div class="row photoBtns"><button type="button" id="vCamB">Prendre une photo</button><button type="button" id="vPickB">Choisir une image</button><button type="button" id="vClr" hidden>Retirer</button></div>
 <input id="vCam" type="file" accept="image/*" capture="environment" hidden><input id="vPick" type="file" accept="image/*" hidden>
@@ -109,13 +116,13 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <div class="row"><button type="button" class="main" id="bCmp" disabled>Comparer à mon historique</button><button type="button" id="bStop" hidden>Arrêter</button></div>
 <p class="mute" id="cmpT" role="status" style="margin-top:8px">Ajoutez une photo pour lancer la comparaison.</p>
 <div id="res" hidden></div></div>
-<div><fieldset class="puces" id="conds" hidden><legend>À vérifier avant d’entrer</legend><div></div></fieldset>
+<div class="triD"><fieldset class="puces" id="conds" hidden><legend>À vérifier avant d’entrer</legend><div></div></fieldset>
 <div id="mt" hidden><div class="mh"><h2>Trader avec MT5</h2><span class="pill" id="mtC"></span></div><p class="mute" id="mtE" role="status"></p>
 <div id="mtB"><div class="row seg" id="mtS" role="group" aria-label="Marché"></div><table id="mtT"><thead><tr><th scope="col">Votre plan</th><th scope="col">Achat</th><th scope="col">Vente</th></tr></thead><tbody></tbody></table>
 <label style="max-width:260px;margin-top:14px">Prix du stop<input id="mtP" inputmode="decimal" placeholder="Obligatoire" autocomplete="off"></label><p class="mute" id="mtI" style="margin-top:6px"></p>
 <p id="mtR" class="loss" style="margin-top:10px" hidden></p>
 <div class="row" id="mtO"><button id="mtA" data-sens="achat" disabled>Acheter</button><button id="mtV" data-sens="vente" disabled>Vendre</button></div></div><p id="mtM" role="status" style="margin-top:10px"></p></div>
-<button type="button" id="vGo" disabled>Enregistrer dans mes trades</button><p class="mute" style="margin-top:6px">Reprend la photo, la devise, l’avis et les conditions cochées.</p></div></div></section>
+<div class="goB"><button type="button" id="vGo" disabled>Enregistrer dans mes trades</button><p class="mute" style="margin-top:6px">Reprend la photo, la devise, l’avis et les conditions cochées.</p></div></div></div></section>
 <section id="p-trade" hidden><div class="pile"><h2 id="fT">Nouveau trade</h2>
 <div class="bloc">
 <div id="drop" class="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.<br>JPG, PNG, WebP, GIF, BMP, AVIF ou SVG, réduite à 1 Mo.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
@@ -261,7 +268,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=29"></script>
-<script src="fichiers.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="backend.js?v=30"></script>
+<script src="fichiers.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body></html>
