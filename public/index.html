@@ -90,12 +90,16 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;paddi
 #p-login h2,#p-login>.mute,#inMsg{text-align:center}#inMsg:empty{display:none}
 #p-login button{width:100%}
 body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
-/* Trader sur ordinateur : trois blocs côte à côte, le bouton sous les deux derniers */
+/* Trader sur ordinateur : un seul rectangle, trois colonnes, le bouton sous les deux dernières */
 @media(min-width:960px){
-.tri{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}.triD{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
-.tri .cmpB,.tri #conds,.tri #mt{border:1px solid var(--line);border-radius:8px;padding:18px;margin:0}
-.tri .cmpB>h3,.tri #conds legend,.tri #mt h2{font-size:18px;line-height:1.3;font-weight:600;margin:0}.tri #conds legend{float:left;width:100%;margin-bottom:10px}.tri #conds>div{clear:both}
-.tri .goB{grid-column:1/-1}.tri #conds[hidden]+#mt{grid-column:1/-1}.tri .drop{min-height:220px}.tri .photoBtns button{flex:1 1 0;padding-inline:8px}#vClr:not([hidden]){flex-basis:100%}.tri #mtO button{flex:1 1 100px}
+.w{max-width:1640px;padding-inline:max(16px,3vw)}
+.tri{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;margin-top:20px}
+.triD{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1fr auto;border-left:1px solid var(--line)}
+.tri .cmpB,.tri #conds,.tri #mt{border:0;border-radius:0;padding:clamp(18px,2vw,32px);margin:0}.tri #conds:not([hidden])+#mt{border-left:1px solid var(--line)}
+.tri .cmpB>h3,.tri #conds legend,.tri #mt h2{font-size:22px;line-height:1.3;font-weight:600;margin:0}.tri #conds legend{float:left;width:100%;margin-bottom:16px}.tri #conds>div{clear:both;gap:10px}.tri .cmpB>.drop{margin-top:16px!important}
+.tri .goB{grid-column:1/-1;border-top:1px solid var(--line);padding:clamp(18px,2vw,32px)}.tri #vGo{min-height:58px;font-size:18px}.tri #conds[hidden]+#mt{grid-column:1/-1}
+.tri .drop{min-height:clamp(240px,26vw,420px)}.tri .photoBtns button{flex:1 1 0;padding-inline:8px}#vClr:not([hidden]){flex-basis:100%}
+.tri #bCmp{width:100%;min-height:54px;font-size:17px}.tri #conds label{font-size:16px;min-height:50px}.tri #mtO button{flex:1 1 100px;max-width:none;min-height:60px;font-size:20px}.tri #mtT{max-width:none}.tri #mtT td{padding-block:10px}.tri #mt>#mtB label{max-width:none!important}
 }
 </style>
 <main class="w">
@@ -268,7 +272,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=30"></script>
-<script src="fichiers.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="backend.js?v=31"></script>
+<script src="fichiers.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body></html>

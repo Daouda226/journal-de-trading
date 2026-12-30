@@ -12,7 +12,7 @@ def attendre(g, js):
     raise AssertionError('jamais vrai : ' + js + ' | ' + g.inner_text('#mt') + str(erreurs))
 with sync_playwright() as p:
     nav = p.chromium.launch()
-    for nom, w, theme in [('ordi', 1100, 'light'), ('mobile', 390, 'dark')]:
+    for nom, w, theme in [('ordi', 1440, 'light'), ('mobile', 390, 'dark')]:
         s = subprocess.Popen(['node', '--no-warnings', str(ICI / 'local.mjs'), str(SORTIE / 'c.jpg')], stdout=subprocess.PIPE); s.stdout.readline(); m = None
         try:
             c = nav.new_context(viewport={'width': w, 'height': 850}, color_scheme=theme); c.route('**/fonts.*/**', lambda r: r.abort()); g = c.new_page(); g.on('pageerror', lambda e: erreurs.append(str(e)))
@@ -25,7 +25,7 @@ with sync_playwright() as p:
             assert g.inner_text('#mtC') == 'Compte démo' and g.locator('#mtT .oui').count() > 9 and g.is_disabled('#mtA') and '▲' in g.inner_text('#mtS')
             attendre(g, "!document.getElementById('news').hidden"); g.select_option('#vActif', 'EUR/USD'); assert "Emploi 'US'" in g.inner_text('#newsA') and 'USD à' in g.inner_text('#newsA'), g.inner_text('#news'); g.click('#newsD summary'); assert 'calendrier de MetaTrader 5' in g.inner_text('#newsD'); g.click('#newsD summary')
             g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth>0'); b = {k: g.locator(k).bounding_box() for k in ('.cmpB', '#conds', '#mt', '#vGo')}
-            if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGo']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and b['#vGo']['x'] == b['#conds']['x'], b
+            if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['width'] > 400 and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGo']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and b['#vGo']['x'] > b['#conds']['x'], b
             else: assert b['.cmpB']['y'] < b['#conds']['y'] < b['#mt']['y'] < b['#vGo']['y'], b
             g.fill('#mtP', '1,2'); assert 'une vente' in g.inner_text('#mtI') and g.is_disabled('#mtA') and g.is_disabled('#mtV'); g.fill('#mtP', '1,0952'); assert g.is_disabled('#mtA') and 'reste 10' in g.inner_text('#mtR')
             for k in range(10): assert g.is_disabled('#mtA'); g.check(f'#conds input >> nth={k}')
