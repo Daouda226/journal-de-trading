@@ -75,8 +75,9 @@ with sync_playwright() as p:
             Image.open(io.BytesIO(z.read([x for x in n if x.endswith('_sortie.webp')][0]))).load(); assert '11 trades, 13 photos' in g.inner_text('#z-msg')
             # Photo de sortie ajoutée après la clôture, une seule fois
             photo_sortie = lambda: g.locator('[data-ph="photo2"]').count(); g.click('#t-histo'); n0 = photo_sortie(); assert n0 > 0 and g.locator('[data-ed]').count() == 0
-            with g.expect_file_chooser() as fc: g.locator('[data-ph="photo2"]').first.click()
-            fc.value.set_files(str(SORTIE / 'sortie.jpg')); attendre(g, f"document.querySelectorAll('[data-ph=\"photo2\"]').length==={n0 - 1}"); assert etat()['photos'] == 14; large(g, 'historique')
+            g.locator('[data-ph="photo2"]').first.click(); assert g.is_disabled('#fOk') and 'Photo de sortie' in g.inner_text('#fTitre'); g.click('#fNon'); assert not g.evaluate('phot.open') and photo_sortie() == n0; g.locator('[data-ph="photo2"]').first.click()
+            with g.expect_file_chooser() as fc: g.click('#fPick')
+            fc.value.set_files(str(SORTIE / 'sortie.jpg')); attendre(g, 'fPrev.naturalWidth>0&&!fOk.disabled'); large(g, 'photo de sortie'); g.click('#fOk'); attendre(g, '!phot.open'); attendre(g, f"document.querySelectorAll('[data-ph=\"photo2\"]').length==={n0 - 1}"); assert etat()['photos'] == 14; large(g, 'historique')
             # Restauration : rien en double, puis tout revient dans un journal vidé
             zf = SORTIE / f'{nom}.zip'; zf.write_bytes(Path(f.value.path()).read_bytes()); g.click('#t-regl'); (SORTIE / 'faux.zip').write_bytes(b'x' * 100)
             g.set_input_files('#v-zip', str(SORTIE / 'faux.zip')); attendre(g, "document.getElementById('v-msg').textContent.includes('pas une sauvegarde')"); g.set_input_files('#v-zip', str(zf)); attendre(g, "document.getElementById('v-msg').textContent.startsWith('0 trade à restaurer, 11 déjà')")

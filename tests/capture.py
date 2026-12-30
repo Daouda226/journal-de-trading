@@ -30,6 +30,9 @@ try:
         m = page(**p.devices['Pixel 7']); m.fill('#ident', 'daouda'); m.fill('#mdp', 'mot-de-passe-de-test'); m.click('#bIn'); m.wait_for_selector('#conds input')
         assert m.inner_text('#vCamB') == 'Prendre une photo'
         with m.expect_file_chooser(): m.click('#vCamB')
+        m.request.get('http://localhost:8765/_test?exemples=daouda'); m.reload(); m.wait_for_timeout(1500); m.click('#t-histo')
+        with m.expect_file_chooser(): m.locator('[data-ph="photo2"]').first.click()
+        assert not m.evaluate('phot.open'); g.reload(); g.wait_for_timeout(1500); g.click('#t-histo'); n = g.locator('[data-ph="photo2"]').count(); g.locator('[data-ph="photo2"]').first.click(); assert g.inner_text('#phCap') == 'Capturer l’écran'; g.click('#phCap'); g.wait_for_selector('#fPrev', state='visible'); bonne('fPrev'); g.click('#fOk'); g.wait_for_timeout(2500); assert g.locator('[data-ph="photo2"]').count() == n - 1
         assert m.evaluate('N') == 0 and not err, err
         nav.close()
 finally: s.terminate(); s.wait()

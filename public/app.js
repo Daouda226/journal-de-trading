@@ -94,19 +94,19 @@ const ordi=!!navigator.mediaDevices?.getDisplayMedia&&matchMedia('(hover:hover) 
 const COLLER=/Mac/i.test(navigator.platform)?'Fenêtre introuvable ? Appuyez sur Contrôle + Commande + Maj + 4, entourez le graphique, puis revenez ici et faites Commande + V.':'Fenêtre introuvable ? Appuyez sur Windows + Maj + S, entourez le graphique, puis revenez ici et faites Ctrl + V.';
 // Relié à MT5, le bouton demande la photo du graphique au programme MT5 : aucune fenêtre à choisir
 const mtPhotoOk=()=>ordi&&enLigne&&!!mt?.connecte&&!!mt.etat?.photo;
-let captureEnCours=false;
-function nomCapture(){if(ordi&&!captureEnCours)for(const i of['vCamB','bCam','bCam2']){const t=mtPhotoOk()?'Capturer MT5':'Capturer l’écran';if($(i).textContent!==t)$(i).textContent=t}}
+const CAPTEURS=['vCamB','bCam','bCam2','phCap'];let captureEnCours=false;
+function nomCapture(){if(ordi&&!captureEnCours)for(const i of CAPTEURS){const t=mtPhotoOk()?'Capturer MT5':'Capturer l’écran';if($(i).textContent!==t)$(i).textContent=t}}
 const ERRPH={mt5_absent:'MT5 ne répond plus. Ouvrez-le sur votre ordinateur avec le programme actif.',mt5_symbole:'Cette devise n’est pas dans le paramètre Symboles du programme MT5.',mt5_ancien:'Installez le nouveau programme MT5, depuis Réglages.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion coupée. Réessayez.'};
 async function capturerMt(bouton,dire,charger,choix){
   const qui=uid;if(captureEnCours)return;if(!choix.ut||!choix.symbole&&!choix.devise)return dire('Choisissez d’abord la devise et l’unité de temps.');
-  dire('');captureEnCours=true;for(const i of['vCamB','bCam','bCam2'])$(i).disabled=true;bouton.textContent='Photo en cours…';
+  dire('');captureEnCours=true;for(const i of CAPTEURS)$(i).disabled=true;bouton.textContent='Photo en cours…';
   try{
     const{id}=await B.demanderPhotoMt5(choix),fin=Date.now()+50000;let r=null;
     while(Date.now()<fin){await new Promise(ok=>setTimeout(ok,1000));if(uid!==qui)return;try{r=await B.lirePhotoMt5(id)}catch(e){if(e?.code!=='reseau')throw e;continue}if(r instanceof Blob||r.etat==='erreur')break}
     if(r instanceof Blob)await charger(new File([r],'mt5.png',{type:'image/png'}));
     else dire(r?.etat==='erreur'?r.raison+'.':'MT5 n’a pas envoyé la photo. Vérifiez que le programme est actif, puis réessayez.');
   }catch(e){if(e?.code==='mt5_absent'&&mt)mt.connecte=false;dire(ERRPH[e?.code]||'La photo n’a pas abouti. Réessayez.')}
-  finally{captureEnCours=false;for(const i of['vCamB','bCam','bCam2'])$(i).disabled=false;nomCapture()}
+  finally{captureEnCours=false;for(const i of CAPTEURS)$(i).disabled=false;nomCapture()}
 }
 const choixTrade=()=>({devise:$('actif').value,ut:$('ut').value});
 async function capturer(bouton,dire,charger,choix){
@@ -131,7 +131,7 @@ async function capturer(bouton,dire,charger,choix){
   }finally{flux?.getTracks().forEach(t=>t.stop());bouton.disabled=false}
 }
 if(ordi){
-  for(const i of['vCamB','bCam','bCam2'])$(i).textContent='Capturer l’écran';
+  for(const i of CAPTEURS)$(i).textContent='Capturer l’écran';
   $('vDropT').querySelector('p').textContent='Capturez la fenêtre de votre graphique, choisissez une image, ou collez-la ici.';
   $('dropT').querySelector('p').firstChild.textContent='Obligatoire. Capturez la fenêtre de votre graphique, choisissez une image, ou collez-la ici.';
 }
@@ -173,7 +173,7 @@ $('resu').addEventListener('change',voirCloture);
 $('bCam').onclick=()=>{if(ordi)return capturer($('bCam'),t=>$('fMsg').textContent=t,take,choixTrade());brouillon();$('cam').click()};$('bPick').onclick=()=>$('pick').click();
 for(const i of['cam','pick'])$(i).onchange=e=>{take(e.target.files[0]);e.target.value=''};
 $('bClr').onclick=()=>{oublier(true);photo=photoId=null;showPhoto('')};
-addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f&&!$('p-trade').hidden){e.preventDefault();take(f)}else if(f&&!$('p-trader').hidden){e.preventDefault();prendreV(f)}});
+addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f&&$('phot').open){e.preventDefault();montrerPhoto(f)}else if(f&&!$('p-trade').hidden){e.preventDefault();take(f)}else if(f&&!$('p-trader').hidden){e.preventDefault();prendreV(f)}});
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('on')};$('drop').ondragleave=()=>$('drop').classList.remove('on');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('on');take(e.dataTransfer.files[0])};
 for(const i of['sens','actif','ut'])$(i).addEventListener('change',()=>{$('autreL').hidden=$('actif').value!=='autre';if(i==='actif'&&$('actif').value==='autre')$('autre').focus();oublier(false);gate()});
@@ -320,7 +320,7 @@ function drawList(){
 $('q').oninput=$('fr').onchange=$('fu').onchange=()=>{shown=40;drawList()};$('cats').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;cat=b.dataset.cat;shown=40;for(const x of $('cats').children)x.setAttribute('aria-pressed',x===b);drawList()};
 $('more').onclick=()=>{shown+=40;drawList()};
 $('list').onclick=async e=>{
-  const b=e.target.closest('button');if(!b)return;if(b.dataset.ed)return load(b.dataset.ed);if(b.dataset.ph){pourPhoto=b;return $('hPick').click()}if(b.dataset.cpl)return ouvrirCpl(b.dataset.cpl);
+  const b=e.target.closest('button');if(!b)return;if(b.dataset.ed)return load(b.dataset.ed);if(b.dataset.ph){pourPhoto=b;return ordi?ouvrirPhoto(b):$('hPick').click()}if(b.dataset.cpl)return ouvrirCpl(b.dataset.cpl);
   if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Confirmer la suppression';b.classList.add('loss');setTimeout(()=>{if(b.isConnected&&!b.disabled){delete b.dataset.ok;b.textContent='Supprimer';b.classList.remove('loss')}},5000);return}
   b.disabled=true;const t=trades.find(t=>t.id===b.dataset.rm);if(!t||fige(t)&&!t.erreur||t.attente&&envoi)return drawList();
   if(t.attente){await Attente.oter(t.id).catch(()=>{});for(const p of[t.photo,t.photo2])if(p)B.supprimerPhoto(p).catch(()=>{});await lireAttente();return draw()}
@@ -330,10 +330,35 @@ document.addEventListener('click',e=>{if(e.target.matches?.('img[data-p]')){$('z
 // Compléter un trade clôturé, une seule fois : photo manquante, ou erreurs et commentaire d'un trade clôturé par MT5
 let pourPhoto=null,cplId='';
 const ERRC={verrouille:'Déjà ajouté : ce trade ne peut plus être complété.',photos_jour:'Vous avez atteint la limite de 100 photos par jour.',quota_compte:'Votre espace photos est plein.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion Internet nécessaire.'};
-$('hPick').onchange=async e=>{
-  const f=e.target.files[0],b=pourPhoto;e.target.value='';if(!f||!b)return;const{id,ph}=b.dataset,t=b.textContent,dit=x=>{if(b.isConnected){b.textContent=x;b.disabled=false}};b.disabled=true;b.textContent='Envoi…';let p=null;
+const messageAjout=(x,f)=>ERRC[x?.code]||(x?.code==='image'?illisible(f):'');
+async function ajouterPhoto(id,ph,f){
+  let p=null;
   try{const x=await shrink(f).catch(()=>{throw{code:'image'}});p=await B.envoyerPhoto(x,uid);await B.completer(id,{[ph]:p},uid);await charger()}
-  catch(x){if(p&&x?.code!=='reseau')B.supprimerPhoto(p).catch(()=>{});dit(ERRC[x?.code]||(x?.code==='image'?illisible(f):'Échec, réessayer'));setTimeout(()=>dit(t),6000)}
+  catch(x){if(p&&x?.code!=='reseau')B.supprimerPhoto(p).catch(()=>{});throw x}
+}
+$('hPick').onchange=async e=>{
+  const f=e.target.files[0],b=pourPhoto;e.target.value='';if(!f)return;if($('phot').open)return montrerPhoto(f);if(!b)return;
+  const t=b.textContent,dit=x=>{if(b.isConnected){b.textContent=x;b.disabled=false}};b.disabled=true;b.textContent='Envoi…';
+  try{await ajouterPhoto(b.dataset.id,b.dataset.ph,f)}catch(x){dit(messageAjout(x,f)||'Échec, réessayer');setTimeout(()=>dit(t),6000)}
+};
+// Sur ordinateur : MT5, capture, fichier ou collage, avec un aperçu car la photo est définitive
+let ajout=null,ajoutUrl='';
+function ouvrirPhoto(b){
+  const t=trades.find(t=>t.id===b.dataset.id);if(!t)return;ajout={id:t.id,ph:b.dataset.ph,devise:t.actif,ut:t.ut||'M30',f:null};
+  $('fTitre').textContent=(ajout.ph==='photo2'?'Photo de sortie':'Photo d’entrée')+` · ${t.actif}${t.ut?' · '+t.ut:''}`;
+  $('fPrev').hidden=true;$('fPrev').removeAttribute('src');$('fOk').disabled=true;$('fMsgP').textContent='';$('phot').showModal();voirAidePhoto();chargerMt();
+}
+function voirAidePhoto(){if($('phot').open)$('fAide').textContent=(mtPhotoOk()?`MT5 photographie le graphique ${ajout.devise} en ${ajout.ut} tel qu’il est maintenant.`:'Capturez la fenêtre du graphique, choisissez une image, ou collez-la ici.')+' Une fois enregistrée, la photo ne change plus.'}
+async function montrerPhoto(f){
+  const a=ajout;if(!a||!$('phot').open)return;const u=URL.createObjectURL(f);
+  try{await decoder(f);if(a!==ajout||!$('phot').open)return URL.revokeObjectURL(u);a.f=f;if(ajoutUrl)URL.revokeObjectURL(ajoutUrl);ajoutUrl=u;$('fPrev').src=u;$('fPrev').hidden=false;$('fOk').disabled=false;$('fMsgP').textContent=''}
+  catch{URL.revokeObjectURL(u);if(a===ajout)$('fMsgP').textContent=illisible(f)}
+}
+$('phCap').onclick=()=>{const a=ajout;capturer($('phCap'),t=>{if(a===ajout)$('fMsgP').textContent=t},f=>a===ajout?montrerPhoto(f):null,{devise:a.devise,ut:a.ut})};
+$('fPick').onclick=()=>$('hPick').click();$('fNon').onclick=()=>$('phot').close();$('phot').onclose=()=>{ajout=null};
+$('photF').onsubmit=async e=>{
+  e.preventDefault();const a=ajout;if(!a?.f)return;$('fOk').disabled=true;$('fOk').textContent='Envoi…';
+  try{await ajouterPhoto(a.id,a.ph,a.f);if(a===ajout)$('phot').close()}catch(x){if(a===ajout){$('fMsgP').textContent=messageAjout(x,a.f)||'Échec. Réessayez.';$('fOk').disabled=false}}finally{$('fOk').textContent='Enregistrer'}
 };
 function ouvrirCpl(id){const t=trades.find(t=>t.id===id);if(!t)return;cplId=id;$('cplT').textContent=`${t.actif} · ${money(t.pnl)}`;puces('cplE',mesErreurs(),[]);$('cplC').value=t.com||'';$('cplM').textContent='';$('cpl').showModal()}
 $('cplNon').onclick=()=>$('cpl').close();
@@ -486,7 +511,7 @@ const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('c
 $('conds').addEventListener('change',()=>voirMt());
 async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;const n0=mt?.suivis;mt=x;mtLe=Date.now();if(n0!==undefined&&n0!==x.suivis)charger();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
 function voirMt(){
-  nomCapture();
+  nomCapture();voirAidePhoto();
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
   $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':e.blocage?'Ordres bloqués : '+e.blocage+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;
@@ -526,7 +551,7 @@ $('mtO').onclick=async e=>{
     if(mtId)setTimeout(()=>{if(mtId===id){mtId='';mtEnvoi=false;voirMt()}},75000)}
   voirMt();
 };
-setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&!$('p-trader').hidden)chargerMt()},3000);
+setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&(!$('p-trader').hidden||$('phot').open))chargerMt()},3000);
 $('x-lier').onclick=async()=>{
   if(mt?.lie&&!deuxFois($('x-lier'),'Remplacer l’ancien code'))return;
   try{const c=(await B.lierMt5()).code;$('x-code').textContent=c;$('x-code').hidden=$('x-copier').hidden=false;$('x-msg').textContent='Collez ce code dans CodeLiaison, dans MT5. Il ne sera plus affiché. Ne le partagez avec personne : il permet de se faire passer pour votre MT5.';await chargerMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}
@@ -730,7 +755,7 @@ async function ouvrir(id){
 }
 function quitter(){
   vPhoto=null;  try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  const reste=attente.length;uid=null;news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();viderTrader();listerV('');$('vSens').value='achat';$('vUt').value='M30';showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
+  const reste=attente.length;uid=null;$('phot').close();news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();viderTrader();listerV('');$('vSens').value='achat';$('vUt').value='M30';showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
   if(reste)$('inMsg').textContent=`${reste} trade${reste>1?'s attendent':' attend'} sur cet appareil : reconnectez-vous avec Internet pour l${reste>1?'es':'’'}${reste>1?' ':''}envoyer.`;
 }
 // Comptes

@@ -186,7 +186,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 .cles{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,30%),1fr));gap:12px;margin-top:12px}.cles div{border:1px solid var(--line);border-radius:8px;padding:14px}.cles b{display:block;font-size:22px;line-height:1.2;font-weight:600}
 #cap details{grid-column:1/-1}#cap summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}#cap #fMv{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:end}
 #cap .gp b{display:inline;font-size:17px}#cap summary::before{content:'▸';margin-right:8px}#cap [open] summary::before{content:'▾'}
-#v-reglL[hidden]{display:none!important}#cpl{width:min(560px,calc(100vw - 24px));border:1px solid var(--line);border-radius:10px;padding:20px;background:var(--bg);color:var(--ink)}#cpl::backdrop{background:#0009}#cplF{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}#cplF [hidden]{display:none}
+#v-reglL[hidden]{display:none!important}#cpl,#phot{width:min(560px,calc(100vw - 24px));border:1px solid var(--line);border-radius:10px;padding:20px;background:var(--bg);color:var(--ink)}#cpl::backdrop,#phot::backdrop{background:#0009}#phot{width:min(720px,calc(100vw - 24px))}#phot button{margin:0}#phot img{width:100%;max-height:50vh;object-fit:contain;border:1px solid var(--line);border-radius:6px}#cplF,#photF{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}#cplF [hidden],#photF [hidden]{display:none}
 .mom>div{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.mom .bar{height:10px}.mom .bar i{display:block;height:100%;border-radius:inherit}.mom .bar i.g{background:light-dark(#08704f,#5dcaa5)}.mom .bar i.p{background:light-dark(#b92a18,#ff8f7a)}.mom small{display:block;color:var(--mute);font-size:13px}
 .demo{display:flex!important;align-items:center;gap:10px;margin-top:14px;font-weight:400!important}.demo input{width:20px;height:20px;min-height:0;margin:0}
 .gp button{min-height:44px;padding:4px 12px}
@@ -268,10 +268,11 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <p id="s-msg" role="status" style="margin-top:8px"></p></div></section>
 </main>
 <dialog id="cpl"><form id="cplF"><h3 id="cplT"></h3><fieldset class="puces" id="cplE"><legend>Erreurs commises (facultatif)</legend><div></div></fieldset><label>Commentaires<textarea id="cplC" maxlength="5000"></textarea></label><p class="mute">Une seule fois : ensuite, le trade reste verrouillé.</p><div class="row" style="margin:0"><button class="main" id="cplOk">Enregistrer</button><button type="button" id="cplNon">Annuler</button></div><p class="loss" id="cplM" role="status"></p></form></dialog>
+<dialog id="phot"><form id="photF"><h3 id="fTitre"></h3><p class="mute" id="fAide"></p><img id="fPrev" alt="Photo à enregistrer" hidden><div class="row" style="margin:0"><button type="button" id="phCap">Capturer l’écran</button><button type="button" id="fPick">Choisir une image</button></div><p class="loss" id="fMsgP" role="status"></p><div class="row" style="margin:0"><button class="main" id="fOk" disabled>Enregistrer</button><button type="button" id="fNon">Annuler</button></div></form></dialog>
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=34"></script>
-<script src="fichiers.js?v=34"></script>
-<script src="app.js?v=34"></script>
+<script src="backend.js?v=35"></script>
+<script src="fichiers.js?v=35"></script>
+<script src="app.js?v=35"></script>
 </body></html>
