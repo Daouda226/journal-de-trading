@@ -5,6 +5,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { Buffer } from 'node:buffer';
 import { analyser, IA } from './analyse.js';
 import * as b2 from './stockage.js';
+import * as mt5 from './mt5.js';
 import * as annonces from './annonces.js';
 import { planAdmin } from './plan.js';
 
@@ -25,6 +26,7 @@ const TABLES = [
   'create table if not exists mouvements (compte text not null, id text not null, date text not null, montant real not null, primary key (compte, id))',
   'create table if not exists serveur (cle text primary key, doc text not null)',
   'create table if not exists compteurs (cle text primary key, total integer not null, fin integer not null)',
+  ...mt5.TABLES,
 ];
 const pretes = new WeakMap();
 function preparer(base) {
@@ -168,7 +170,7 @@ async function effacerCompte(env, id) {
   const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
   for (const p of l) await effacerPhoto(env, id, p);
   if (l.length === 12) return false;
-  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
+  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
 
@@ -216,6 +218,8 @@ const cleValide = v => { const c = String(v ?? '').trim(); if (!/^[\x21-\x7e]{20
 
 async function api(req, env, url) {
   const m = req.method, [, , quoi, id, sous] = url.pathname.split('/'), B = env.BASE;
+  // Programme MetaTrader 5 : identifié par son code de liaison, sans cookie
+  if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B) }
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
   await preparer(B);
@@ -341,6 +345,12 @@ async function api(req, env, url) {
       const d = await lireIA(B, moi); delete d[id]; if (d.fournisseur === id) d.fournisseur = 'aucune';
       await ecrire(B, moi, 'ia', d); return json(await vueIA(B, env, moi));
     }
+  }
+  if (quoi === 'mt5') {
+    if (m === 'GET') return json(await mt5.vue(B, moi));
+    if (m === 'POST' && id === 'lien') return json({ code: await mt5.lier(B, moi) });
+    if (m === 'POST' && id === 'ordre') { await mt5.commander(B, moi, await req.json().catch(() => ({})), Erreur); return json(await mt5.vue(B, moi)) }
+    if (m === 'DELETE') { await mt5.delier(B, moi); return json(await mt5.vue(B, moi)) }
   }
   if (quoi === 'annonces') { // calendrier économique
     const v = await B.prepare("select doc from preferences where compte = ? and cle = 'annonces'").bind(moi).first(), d = v ? JSON.parse(v.doc) : null;

@@ -1,0 +1,50 @@
+#include "simulateur.h"
+void Afficher(); void Garder(); bool DansHoraires(); void Echanger(); void Controler(ulong); void Executer(string, string, bool, double);
+#include "programme.inc"
+int faits = 0;
+#define VRAI(x) do { faits++; if (!(x)) { std::cerr << "ECHEC ligne " << __LINE__ << " : " #x "\n  achat " << Verifier(0,true) << " vente " << Verifier(0,false) << " " << M::dernierRetour << "\n"; exit(1); } } while (0)
+// Signal d'achat parfait ; miroir pour la vente
+Symb signal(bool achat) {
+  Symb x; double s = achat ? 1 : -1, m = 1.1;
+  x.b4 = {{m}, {m + .002}, {m - .002}}; x.r4 = {50 + s * 8}; x.c4 = {m + s * .003};
+  for (int i = 0; i < 120; i++) { double e = i >= 114 && i < 119 ? .0004 : i == 119 ? .0012 : .002 + i % 7 * .0001; x.b30.mil.push_back(m); x.b30.haut.push_back(m + e); x.b30.bas.push_back(m - e); }
+  x.c30 = {m, m + s * .0015}; x.r30 = {50 + s * 5}; x.atr = {.001, .0011}; x.h30 = {m + .0016}; x.l30 = {m - .0001}; if (!achat) { x.h30 = {m + .0001}; x.l30 = {m - .0016}; }
+  return x;
+}
+void neuf(bool achat = true) { M::symboles.clear(); M::handles.clear(); M::positions.clear(); M::alertes.clear(); M::annonces = {{"USD", {M::maintenant + M::decalage + 86400, 3}}}; M::calendrier = M::algo = M::hedge = true; M::reel = M::refus = false; M::solde = 1000; M::maintenant = 1798624800; M::minStops = 0;
+  M::symboles["EURUSD"] = signal(achat); calendrierVu = 0; resultats = ""; ArrayResize(aControler, 0); RisquePourcent = 2; AutoriserCompteReel = GardienActif = false; Symboles = "EURUSD"; VRAI(OnInit() == INIT_SUCCEEDED); }
+string V(bool a) { return Verifier(0, a); }
+int main(int argc, char **argv) {
+  const string B = "111111111";
+  neuf(); VRAI(V(true) == B); VRAI(V(false) != B); neuf(false); VRAI(V(false) == B); VRAI(V(true) != B);
+  // Chaque règle, une par une
+  neuf(); M::symboles["EURUSD"].c4 = {1.1}; VRAI(V(true) == "011111111"); neuf(); M::symboles["EURUSD"].r4 = {49}; VRAI(V(true) == "011111111");
+  neuf(); M::symboles["EURUSD"].c30 = {1.1, 1.1011}; VRAI(V(true) == "101111111"); neuf(); M::symboles["EURUSD"].c30 = {1.1005, 1.1015}; VRAI(V(true) == "101111111");
+  neuf(); M::symboles["EURUSD"].b30.haut[115] = 1.106; VRAI(V(true) == "110111111");
+  for (double r : {49.9, 60.1}) { neuf(); M::symboles["EURUSD"].r30 = {r}; VRAI(V(true) == "111011111"); } neuf(false); M::symboles["EURUSD"].r30 = {39.9}; VRAI(V(false) == "111011111");
+  for (int h : {6, 14, 23}) { neuf(); M::maintenant += (h - 10) * 3600; VRAI(V(true)[4] == '0'); } for (int h : {7, 13}) { neuf(); M::maintenant += (h - 10) * 3600; VRAI(V(true)[4] == '1'); }
+  for (auto [mn, imp, dev, ok] : std::vector<std::tuple<int, int, string, char>>{{29, 3, "EUR", '0'}, {29, 3, "USD", '0'}, {32, 3, "USD", '1'}, {10, 1, "USD", '1'}, {10, 3, "JPY", '1'}, {-5, 3, "USD", '1'}}) { neuf(); M::annonces.push_back({dev, {TimeTradeServer() + mn * 60, imp}}); VRAI(V(true)[5] == ok); }
+  neuf(); M::calendrier = false; VRAI(V(true)[5] == '0'); neuf(); M::annonces.clear(); VRAI(V(true)[5] == '0');
+  neuf(); M::symboles["EURUSD"].atr = {.0018, .001}; VRAI(V(true) == "111111011"); neuf(); M::positions.push_back({99, "EURUSD", 0, .1, 1, 2}); VRAI(V(true) == "111111110");
+  neuf(); M::symboles["EURUSD"].b30.haut.resize(50); VRAI(V(true).substr(1, 2) == "00"); // historique trop court
+  // Exécution : risque et objectif
+  neuf(); Executer("a", "EURUSD", true, 1.0952); VRAI(M::positions.size() == 1); { Pos p = M::positions[0]; VRAI(p.type == 0 && std::abs(p.lots - .04) < 1e-9 && std::abs(p.tp - 1.1102) < 1e-9 && std::abs(p.sl - 1.0952) < 1e-9); VRAI((1.1002 - p.sl) * 100000 * p.lots <= 20.000001); VRAI(resultats.find("\"ok\":true") != string::npos); }
+  Executer("b", "EURUSD", true, 1.0952); VRAI(M::positions.size() == 1);
+  neuf(false); Executer("a", "EURUSD", false, 1.1050); VRAI(M::positions.size() == 1 && M::positions[0].type == 1 && std::abs(M::positions[0].tp - 1.09) < 1e-9 && std::abs(M::positions[0].lots - .04) < 1e-9);
+  auto refuse = [&](auto f, bool achat, double stop, const char *s = "EURUSD") { neuf(); f(); Executer("a", s, achat, stop); return M::positions.empty() && resultats.find("\"ok\":false") != string::npos; }; auto rien = [] {};
+  VRAI(refuse(rien, false, 1.105)); VRAI(refuse(rien, true, 1.105)); VRAI(refuse(rien, true, 0)); VRAI(refuse(rien, true, 1.1001)); VRAI(refuse(rien, true, .9)); VRAI(refuse(rien, true, 1.09, "GBPUSD"));
+  VRAI(refuse([] { M::reel = true; }, true, 1.0952)); VRAI(refuse([] { M::algo = false; }, true, 1.0952)); VRAI(refuse([] { RisquePourcent = 0; }, true, 1.0952)); VRAI(refuse([] { RisquePourcent = 11; }, true, 1.0952)); VRAI(refuse([] { M::refus = true; }, true, 1.0952)); VRAI(refuse([] { M::minStops = 600; }, true, 1.0952)); VRAI(refuse([] { M::symboles["EURUSD"].r30 = {70}; }, true, 1.0952));
+  neuf(); M::reel = AutoriserCompteReel = true; Executer("a", "EURUSD", true, 1.0952); VRAI(M::positions.size() == 1);
+  // Gardien
+  auto garde = [&](bool actif, int magie, int entree, int age, double sl, bool bonPlan, int raison = DEAL_REASON_MOBILE) { neuf(); GardienActif = actif; if (!bonPlan) M::symboles["EURUSD"].r30 = {70}; M::positions.push_back({500, "EURUSD", 0, .1, sl, 0}); M::positions.push_back({501, "EURUSD", 0, .1, 0, 0}); M::deals[7] = {{DEAL_ENTRY, entree}, {DEAL_MAGIC, magie}, {DEAL_REASON, raison}, {DEAL_TIME, TimeTradeServer() - age}, {DEAL_POSITION_ID, 500}}; OnTradeTransaction({TRADE_TRANSACTION_DEAL_ADD, 7}, {}, {}); return M::positions.size(); };
+  VRAI(garde(true, 0, 0, 1, 1.09, false) == 1); VRAI(M::positions[0].t == 501); VRAI(garde(true, 0, 0, 1, 0, true) == 1); VRAI(garde(true, 0, 0, 1, 1.09, true) == 2);
+  VRAI(garde(false, 0, 0, 1, 0, false) == 2); VRAI(garde(true, MAGIQUE, 0, 1, 0, false) == 2); VRAI(garde(true, 0, 1, 1, 0, false) == 2); VRAI(garde(true, 0, 0, 600, 0, false) == 2); VRAI(garde(true, 555, 0, 1, 0, false, 3) == 2);
+  neuf(); GardienActif = M::reel = true; M::positions.push_back({500, "EURUSD", 0, .1, 0, 0}); Controler(500); VRAI(M::positions.size() == 1);
+  std::cout << "Programme MT5 (simulation) : " << faits << " vérifications réussies\n";
+  // Bout en bout avec le vrai serveur : essais <adresse> <code> <secondes>
+  if (argc > 3) {
+    neuf(); GardienActif = false; AdresseSite = argv[1]; CodeLiaison = argv[2];
+    M::web = [](const string &u, const string &h, const string &d, string &r) { FILE *f = fopen("/tmp/mt5-envoi", "w"); fwrite(d.data(), 1, d.size(), f); fclose(f); string e = h.substr(0, h.find("\r\n")), a = h.substr(h.find("\r\n") + 2); a = a.substr(0, a.find("\r\n")); string c = "curl -s --noproxy localhost -w '%{http_code}' -H '" + e + "' -H '" + a + "' --data-binary @/tmp/mt5-envoi " + u; FILE *p = popen(c.c_str(), "r"); char b[999]; size_t n; while ((n = fread(b, 1, 999, p))) r.append(b, n); pclose(p); int code = r.size() >= 3 ? atoi(r.substr(r.size() - 3).c_str()) : 0; r.resize(r.size() >= 3 ? r.size() - 3 : 0); return code ? code : -1; };
+    for (int i = 0; i < atoi(argv[3]) * 2; i++) { OnTimer(); if (i == 0) std::cout << message << std::endl; std::system("sleep 0.5"); }
+  }
+}

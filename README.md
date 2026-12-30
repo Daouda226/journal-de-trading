@@ -107,6 +107,19 @@ Sans Internet, l'application affiche la dernière copie des trades. Un nouveau t
 
 **Réglages > Sauvegarde complète** crée un zip : trades (CSV et JSON), photos et une page `journal.html` à lire sans l'application. L'application ne sait pas encore réimporter ce fichier. L'export CSV de l'Historique copie les trades, sans les photos.
 
+## Trader avec MetaTrader 5
+
+Les boutons **Acheter** et **Vendre** de l'application envoient une demande au serveur. Le programme `public/JournalDeTrading.mq5`, actif dans MT5 sur un ordinateur, la récupère, vérifie de nouveau le plan, puis passe l'ordre avec stop et objectif.
+
+1. Dans MT5 : **Fichier > Ouvrir le dossier des données**, puis `MQL5/Experts`. Copiez-y `JournalDeTrading.mq5`, ouvrez-le dans MetaEditor et compilez (F7).
+2. **Outils > Options > Expert Advisors** : autorisez WebRequest pour l'adresse du site.
+3. Glissez le programme sur un graphique. Remplissez `CodeLiaison` (créé dans **Réglages > MetaTrader 5**), `RisquePourcent` et `Symboles`, puis activez **Algo Trading**.
+
+- Un ordre n'est remis qu'une fois, dans les 15 secondes. Le risque se règle seulement dans MT5.
+- Une donnée manquante (calendrier, historique, prix) compte comme une règle non respectée.
+- `AutoriserCompteReel` et `GardienActif` sont désactivés au départ. Le gardien ferme les trades manuels hors plan, sans toucher à ceux qui étaient déjà ouverts ; il demande un compte de type hedging.
+- `sh tests/mt5.sh` et `python3 tests/mt5.py` testent la logique avec un MetaTrader simulé. Cela ne remplace pas un essai sur compte démo.
+
 ## Annonces économiques
 
 Chaque utilisateur colle sa clé Finance Calendar (offre gratuite « Free Developer », usage personnel) dans **Réglages > Annonces économiques**. Le serveur fait deux demandes par jour et par compte, pour les annonces d'importance haute : États-Unis, zone euro, Allemagne, France, Royaume-Uni et Suisse. L'application avertit 30 minutes avant, selon la devise choisie. Elle ne bloque rien, et le classement peut différer des 3 étoiles d'investing.com. Le lien vers Finance Calendar doit rester visible.

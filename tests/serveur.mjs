@@ -61,6 +61,24 @@ assert.equal((await go('PUT', '/api/trades/' + id, T, { Origin: 'https://pirate.
   cal.statut = 503; vieux(); a = await lu(); assert.deepEqual([a.events.length, a.complet, a.erreur], [0, false, 'annonces']); await lu(); assert.equal(cal.appels.length, 3); // un essai par heure
   cal.statut = 200; env._db.exec("delete from compteurs where cle like 'annonces:%'"); await Promise.all([lu(), lu()]); assert.equal(cal.appels.length, 5); assert.equal((await lu()).complet, true);
   cal.statut = 429; assert.equal((await mettre(cal.cle)).j.erreur, 'annonces_quota'); cal.statut = 200; ck = ckAwa; assert.equal((await lu()).cle, null); ck = admin; await go('DELETE', '/api/annonces'); assert.equal((await lu()).cle, null) }
+// MetaTrader 5 : code haché, plan exigé, ordre remis une seule fois, isolement
+{ const B9 = '1'.repeat(9), ech = (code, x) => serveur.fetch(new Request(O + '/api/mt5/echange', { method: 'POST', body: JSON.stringify(x), headers: { Authorization: 'Bearer ' + code } }), env).then(async r => [r.status, await r.text()]);
+  const etat5 = (x = {}, s = {}) => ({ reel: false, blocage: '', monnaie: 'USD', solde: 1000, risque: 2, gain: 2, pas: 3, resultats: [], symboles: [{ s: 'EURUSD', d: 5, bid: 1.1, ask: 1.1002, a: B9, v: '0'.repeat(9), ...s }, { s: 'GOLD', d: 2, bid: 2000, ask: 2000.5, a: '1', v: B9 }], ...x });
+  const vu = async () => (await go('GET', '/api/mt5')).j, cmd = (x = {}) => go('POST', '/api/mt5/ordre', { id: crypto.randomUUID(), symbole: 'EURUSD', sens: 'achat', stop: 1.09, ...x });
+  assert.deepEqual(await vu(), { lie: false }); assert.equal((await ech('0'.repeat(48), etat5()))[0], 401); assert.equal((await cmd()).j.erreur, 'mt5_absent');
+  const code5 = (await go('POST', '/api/mt5/lien', {})).j.code; assert.match(code5, /^[0-9a-f]{48}$/); assert(!JSON.stringify(env._db.prepare('select * from mt5').all()).includes(code5), 'code MT5 en clair');
+  assert.equal((await cmd()).j.erreur, 'mt5_absent'); assert.deepEqual(await ech(code5, etat5()), [200, 'OK']); let v = await vu(); assert.equal(v.connecte, true); assert.equal(v.etat.symboles[1].n, 'XAU/USD'); assert.equal(v.etat.symboles[1].a, '0'.repeat(9));
+  for (const [x, c] of [[{ sens: 'vente', stop: 1.2 }, 'mt5_plan'], [{ stop: 1.1001 }, 'mt5_stop'], [{ stop: '1.09' }, 'requete'], [{ symbole: 'BTCUSD' }, 'requete'], [{ sens: 'x' }, 'requete'], [{ symbole: 'GOLD', sens: 'achat', stop: 1990 }, 'mt5_plan']]) assert.equal((await cmd(x)).j.erreur, c, JSON.stringify(x));
+  assert.equal((await go('POST', '/api/mt5/ordre', {}, { Origin: 'https://pirate.dev' })).s, 403);
+  await ech(code5, etat5({ blocage: 'Compte reel' })); assert.equal((await cmd()).j.erreur, 'mt5_bloque'); await ech(code5, etat5());
+  const [r1, r2] = await Promise.all([cmd(), cmd()]); assert.deepEqual([r1.j.erreur, r2.j.erreur].filter(Boolean), ['mt5_occupe']); const id5 = (await vu()).ordre.id;
+  const [e1, e2] = await Promise.all([ech(code5, etat5()), ech(code5, etat5())]); assert.deepEqual([e1[1], e2[1]].sort(), ['OK', `ORDRE|${id5}|EURUSD|achat|1.09000`]); assert.equal((await vu()).ordre.statut, 'envoye'); assert.equal((await cmd()).j.erreur, 'mt5_occupe');
+  await ech(code5, etat5({ resultats: [{ id: id5, ok: true, m: 'Trade ouvert', lots: 0.02, prix: 1.1002, stop: 1.09, objectif: 1.1206 }] })); v = await vu(); assert.equal(v.ordre.statut, 'execute'); assert.equal(v.ordre.reponse.lots, 0.02);
+  // Un ordre trop vieux n'est jamais remis
+  env._db.exec('delete from ordres'); await cmd(); env._db.exec("update ordres set cree = cree - 16000 where statut = 'attente'"); assert.equal((await ech(code5, etat5()))[1], 'OK'); assert.equal((await vu()).ordre.statut, 'expire');
+  env._db.exec('update mt5 set vu = vu - 13000'); assert.equal((await vu()).connecte, false); assert.equal((await cmd()).j.erreur, 'mt5_absent');
+  ck = ckAwa; assert.deepEqual(await vu(), { lie: false }); assert.equal((await cmd()).j.erreur, 'mt5_absent'); ck = admin;
+  await go('DELETE', '/api/mt5', {}); assert.equal((await ech(code5, etat5()))[0], 401); assert.deepEqual(await vu(), { lie: false }) }
 // Isolement : Awa ne voit ni ne touche rien de Daouda
 { const p = (await photo(JP(7))).j.id; await go('PUT', '/api/ia', { fournisseur: 'gemini', limite: 60, modele: 'gemini-3.8-flash', cle: CLE.gemini }); ck = ckAwa;
   const v = (await go('GET', '/api/donnees')).j; assert.deepEqual([v.trades, v.regles, v.ia.fournisseur, v.ia.gemini.cle, v.moi.identifiant, v.moi.admin], [[], null, 'aucune', null, 'awa', false]);
@@ -119,7 +137,7 @@ assert.notEqual((await go('PUT', '/api/inscriptions', { mode: 'code', renouveler
 await go('PUT', '/api/inscriptions', { mode: 'ouvertes' }); assert.equal((await inscrire('ali', PA)).s, 200);
 assert.equal((await go('DELETE', '/api/moi', { actuelle: PA })).j.erreur, 'administrateur'); assert.equal((await go('DELETE', '/api/comptes/' + c.j.id)).s, 404);
 assert.equal((await go('DELETE', '/api/comptes/' + awa)).j.fini, true); assert.equal(env._kv.size, avant - 6); ck = ck3; assert.equal((await go('GET', '/api/donnees')).s, 401);
-for (const x of ['photos', 'journal', 'preferences', 'connexions', 'mouvements']) assert.equal(env._db.prepare(`select count(*) n from ${x} where compte = ?`).get(awa).n, 0, x);
+for (const x of ['photos', 'journal', 'preferences', 'connexions', 'mouvements', 'mt5', 'ordres']) assert.equal(env._db.prepare(`select count(*) n from ${x} where compte = ?`).get(awa).n, 0, x);
 entre(await entrer('ali', PA)); assert.equal((await go('DELETE', '/api/moi', { actuelle: PB })).j.erreur, 'mot_de_passe'); assert.equal((await go('DELETE', '/api/moi', { actuelle: PA })).j.fini, true); assert.equal((await entrer('ali', PA)).j.erreur, 'identifiants');
 // Backblaze : refus, connexion, déplacement, panne passagère, jeton expiré, quota, suppression
 ck = admin; const lier = (id, cle) => go('POST', '/api/stockage/b2', { id, cle }), vieille = (await photo(JP(1, 2, 3))).j.id, vue = async () => (await go('GET', '/api/comptes')).j.stockage;

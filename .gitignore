@@ -11,3 +11,5 @@ android/**/build/
 *.apk
 *.p12
 *.pem
+tests/mt5/programme.inc
+tests/mt5/essais

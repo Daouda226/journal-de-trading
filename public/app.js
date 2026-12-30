@@ -330,6 +330,51 @@ $('n-form').onsubmit=async e=>{
   try{news=await B.cleAnnonces(c);newsLe=Date.now();$('n-cle').value='';try{localStorage.setItem(cleNews(),JSON.stringify(news))}catch{}voirNews();dit(news.erreur?ERRN[news.erreur]:'La clé fonctionne. Les annonces du jour sont dans l’onglet Trade.')}catch(x){dit(ERRN[x?.code]||'Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
 $('n-suppr').onclick=async()=>{if(!deuxFois($('n-suppr'),'Confirmer'))return;try{news=await B.supprimerAnnonces();try{localStorage.removeItem(cleNews())}catch{}voirNews();$('n-msg').textContent='Clé supprimée.'}catch{$('n-msg').textContent='Échec. Réessayez.'}};
+// MetaTrader 5 : l'application demande, le programme MT5 vérifie le plan une dernière fois puis passe l'ordre
+let mt=null,mtSym='',mtEnvoi=false,mtId='',mtDit='',mtLe=0;
+const REGLES_MT=['Tendance H4','Cassure M30 clôturée hors de la bande','Bandes resserrées avant la cassure','RSI M30 dans la zone','Horaires du plan','Pas d’annonce importante','Volatilité','Marché ouvert','Pas de position déjà ouverte'];
+const prixMt=(n,d)=>n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false}),sommeMt=(n,m)=>n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+m;
+const ERRMT={mt5_absent:'MT5 ne répond plus. Rien n’a été envoyé.',mt5_bloque:'MT5 bloque les ordres. Rien n’a été envoyé.',mt5_plan:'Le plan n’est plus respecté. Rien n’a été envoyé.',mt5_stop:'Le stop est du mauvais côté du prix. Rien n’a été envoyé.',mt5_occupe:'Un ordre est déjà en cours. Attendez sa réponse.',session:'Votre session a expiré. Reconnectez-vous.'};
+async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;mt=x;mtLe=Date.now()}catch{}voirMt()}
+function voirMt(){
+  const lie=!!mt?.lie;$('mt').hidden=!lie;$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
+  const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
+  $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':e.blocage?'Ordres bloqués : '+e.blocage+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;
+  $('mtB').hidden=!l.length;const s=l.find(x=>x.s===mtSym)||l[0];
+  if(s){
+    mtSym=s.s;const bon=x=>!x.includes('0'),h=l.map(x=>`<button type="button" data-s="${esc(x.s)}" aria-pressed="${x===s}">${esc(x.n)}${bon(x.a)?' ▲':bon(x.v)?' ▼':''}</button>`).join('');if($('mtS').innerHTML!==h&&!$('mtS').contains(document.activeElement)||!$('mtS').children.length||![...$('mtS').children].some(b=>b.dataset.s===mtSym&&b.getAttribute('aria-pressed')==='true'))$('mtS').innerHTML=h;
+    const c=x=>x==='1'?'<td class="oui" aria-label="oui">✓</td>':'<td class="non" aria-label="non">✗</td>';$('mtT').tBodies[0].innerHTML=REGLES_MT.map((r,i)=>`<tr><td>${r}</td>${c(s.a[i])}${c(s.v[i])}</tr>`).join('');
+    const p=num($('mtP').value),libre=!e.blocage&&!lim&&!mtEnvoi,sens=p>0?(p<s.bid?'achat':p>s.ask?'vente':''):'';
+    $('mtA').disabled=!(libre&&bon(s.a)&&sens==='achat');$('mtV').disabled=!(libre&&bon(s.v)&&sens==='vente');
+    const px=sens==='achat'?s.ask:s.bid,obj=px+(px-p)*e.gain;
+    $('mtI').textContent=`Prix : ${prixMt(s.bid,s.d)} / ${prixMt(s.ask,s.d)}.`+(p>0?sens?` Objectif : environ ${prixMt(obj,s.d)} (${e.gain.toLocaleString('fr-FR')} fois le risque).`:' Le stop est entre les deux prix.':bon(s.a)||bon(s.v)?' Le plan est respecté : indiquez votre stop, sous le prix pour acheter, au-dessus pour vendre.':' Aucun signal conforme à votre plan pour le moment.');
+  }
+  const o=mt.ordre;if(o&&mtId===o.id){
+    const r=o.reponse,t={attente:'Ordre envoyé à MT5…',envoye:'MT5 exécute l’ordre…',execute:r?`Trade ouvert : ${o.sens==='achat'?'achat':'vente'} ${o.devise}, ${r.lots.toLocaleString('fr-FR')} lot à ${r.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}, stop ${r.stop.toLocaleString('fr-FR',{maximumFractionDigits:5})}, objectif ${r.objectif.toLocaleString('fr-FR',{maximumFractionDigits:5})}. Ajoutez la photo du graphique ci-dessous, puis enregistrez-le dans le journal.`:'',refuse:'Ordre refusé : '+(r?.m||'')+'.',expire:'MT5 n’a pas pris l’ordre à temps. Il est annulé.',inconnu:'Pas de réponse de MT5. Vérifiez vos positions dans MT5 avant de recommencer.'}[o.statut];
+    if(!['attente','envoye'].includes(o.statut)){mtId='';mtEnvoi=false;if(o.statut==='execute'&&!edit){resetCmp();poser('actif',o.devise);$('sens').value=o.sens;$('resu').value='ouvert';voirCloture();$('mtP').value='';gate();voirNews()}setTimeout(voirMt)}
+    mtDit=t;$('mtM').className=o.statut==='execute'?'win':['refuse','inconnu'].includes(o.statut)?'loss':'';
+  }
+  $('mtM').textContent=mtDit;
+}
+$('mtS').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||mtEnvoi)return;mtSym=b.dataset.s;$('mtP').value='';mtDit='';$('mtM').className='';$('mtS').innerHTML='';voirMt()};
+$('mtP').oninput=voirMt;
+$('mtO').onclick=async e=>{
+  const b=e.target.closest('[data-sens]'),s=mt?.etat?.symboles.find(x=>x.s===mtSym),stop=num($('mtP').value);if(!b||b.disabled||mtEnvoi||!s)return;
+  // La confirmation ne vaut que pour ce marché, ce sens et ce stop
+  const cle=[mtSym,b.dataset.sens,stop].join();if(b.dataset.cle!==cle){b.dataset.cle=cle;const t=b.dataset.sens==='achat'?'Acheter':'Vendre';b.textContent=`Confirmer : ${t.toLowerCase()} ${s.n}`;setTimeout(()=>{if(b.dataset.cle===cle){delete b.dataset.cle;b.textContent=t}},8000);return}
+  delete b.dataset.cle;b.textContent=b.dataset.sens==='achat'?'Acheter':'Vendre';mtEnvoi=true;mtId=crypto.randomUUID();mtDit='Envoi de l’ordre…';$('mtM').className='';const id=mtId;voirMt();
+  try{mt=await B.ordreMt5({id,symbole:mtSym,sens:b.dataset.sens,stop},uid);mtLe=Date.now()}
+  catch(x){if(x?.code==='reseau')mtDit='Connexion coupée : l’ordre est peut-être parti. Attendez la réponse ou vérifiez dans MT5.';else{mtId='';mtEnvoi=false;mtDit=ERRMT[x?.code]||'L’ordre n’a pas été envoyé. Réessayez.';$('mtM').className='loss'}
+    if(mtId)setTimeout(()=>{if(mtId===id){mtId='';mtEnvoi=false;voirMt()}},75000)}
+  voirMt();
+};
+setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&!$('p-trade').hidden)chargerMt()},3000);
+$('x-lier').onclick=async()=>{
+  if(mt?.lie&&!deuxFois($('x-lier'),'Remplacer l’ancien code'))return;
+  try{const c=(await B.lierMt5()).code;$('x-code').textContent=c;$('x-code').hidden=$('x-copier').hidden=false;$('x-msg').textContent='Collez ce code dans CodeLiaison, dans MT5. Il ne sera plus affiché. Ne le partagez avec personne : il permet de se faire passer pour votre MT5.';await chargerMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}
+};
+$('x-copier').onclick=async()=>{try{await navigator.clipboard.writeText($('x-code').textContent);$('x-msg').textContent='Code copié.'}catch{$('x-msg').textContent='Sélectionnez le code et copiez-le.'}};
+$('x-delier').onclick=async()=>{if(!deuxFois($('x-delier'),'Confirmer'))return;try{mt=await B.delierMt5();$('x-code').textContent='';$('x-code').hidden=$('x-copier').hidden=true;$('x-msg').textContent='Liaison coupée. MT5 ne reçoit plus d’ordres.';voirMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}};
 // Limites de perte : résultat net du jour et de la semaine
 function limites(){
   const v=closed().filter(t=>typeof t.pnl==='number'),j=now().slice(0,10),p={a:j,b:j+'~'};
@@ -505,7 +550,7 @@ async function charger(){
   }
   const qui=uid;await lireAttente();if(uid!==qui)return;
   if(!$('p-regl').contains(document.activeElement)){showRules();showDiscipline();voirIA();voirMoi()}voirListes();draw();envoyer();
-  if(!news)try{news=JSON.parse(localStorage.getItem(cleNews()))}catch{}chargerNews();
+  if(!news)try{news=JSON.parse(localStorage.getItem(cleNews()))}catch{}chargerNews();chargerMt();
 }
 function accueil(){
   $('tete').hidden=$('bOut').hidden=true;$('vide').hidden=false;for(const x of ONGLETS)$('p-'+x).hidden=true;$('p-login').hidden=false;say('');modeEntree('entrer');
@@ -516,7 +561,7 @@ async function ouvrir(id){
 }
 function quitter(){
   try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  const reste=attente.length;uid=null;news=null;newsLe=0;voirNews();$('n-cle').value=$('n-msg').textContent='';trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
+  const reste=attente.length;uid=null;news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
   if(reste)$('inMsg').textContent=`${reste} trade${reste>1?'s attendent':' attend'} sur cet appareil : reconnectez-vous avec Internet pour l${reste>1?'es':'’'}${reste>1?' ':''}envoyer.`;
 }
 // Comptes

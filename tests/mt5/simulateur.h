@@ -1,0 +1,78 @@
+// Imite MetaTrader 5 pour compiler et tester public/JournalDeTrading.mq5 en C++. Ce n'est pas le vrai compilateur MetaEditor.
+#pragma once
+#include <string>
+#include <vector>
+#include <map>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <iostream>
+#include <algorithm>
+#include <functional>
+typedef std::string string; typedef long long datetime; typedef unsigned long ulong; typedef unsigned int uint;
+template<class T> struct Tab { std::vector<T> v; T &operator[](int i) { if (i < 0 || i >= (int)v.size()) { std::cerr << "ERREUR : tableau hors limites " << i << "/" << v.size() << "\n"; abort(); } return v[i]; } };
+template<class T> int ArraySize(Tab<T> &a) { return a.v.size(); }
+template<class T> int ArrayResize(Tab<T> &a, int n) { a.v.resize(n); return n; }
+template<class T> int ArrayCopy(Tab<T> &a, Tab<T> &b) { a.v = b.v; return a.v.size(); }
+template<class T> bool ArraySort(Tab<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
+enum { INIT_SUCCEEDED, INIT_PARAMETERS_INCORRECT, WHOLE_ARRAY = -1, CP_UTF8 = 65001, INVALID_HANDLE = -1, PRICE_CLOSE = 1, PERIOD_M30 = 30, PERIOD_H4 = 240 };
+enum { ACCOUNT_TRADE_MODE, ACCOUNT_TRADE_ALLOWED, ACCOUNT_TRADE_EXPERT, ACCOUNT_MARGIN_MODE, ACCOUNT_CURRENCY, ACCOUNT_EQUITY, ACCOUNT_BALANCE, ACCOUNT_MARGIN_FREE, TERMINAL_CONNECTED, TERMINAL_TRADE_ALLOWED, MQL_TRADE_ALLOWED };
+enum { ACCOUNT_TRADE_MODE_DEMO, ACCOUNT_TRADE_MODE_REAL = 2, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING = 2 };
+enum { SYMBOL_CURRENCY_BASE, SYMBOL_CURRENCY_PROFIT, SYMBOL_TRADE_MODE, SYMBOL_DIGITS, SYMBOL_POINT, SYMBOL_TRADE_STOPS_LEVEL, SYMBOL_TRADE_TICK_SIZE, SYMBOL_VOLUME_STEP, SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_TRADE_MODE_FULL = 4 };
+enum { CALENDAR_IMPORTANCE_LOW = 1, CALENDAR_IMPORTANCE_HIGH = 3, CALENDAR_TIMEMODE_DATETIME = 0 };
+enum ENUM_ORDER_TYPE { ORDER_TYPE_BUY, ORDER_TYPE_SELL };
+enum { TRADE_RETCODE_PLACED = 10008, TRADE_RETCODE_DONE = 10009, TRADE_RETCODE_DONE_PARTIAL = 10010, TRADE_RETCODE_TIMEOUT = 10012, TRADE_RETCODE_CONNECTION = 10031 };
+enum { POSITION_SYMBOL, POSITION_TYPE, POSITION_SL, POSITION_TYPE_BUY = 0, TRADE_TRANSACTION_DEAL_ADD = 6, DEAL_ENTRY = 10, DEAL_MAGIC, DEAL_REASON, DEAL_TIME, DEAL_POSITION_ID, DEAL_ENTRY_IN = 0, DEAL_REASON_CLIENT = 0, DEAL_REASON_MOBILE = 1, DEAL_REASON_WEB = 2 };
+struct MqlDateTime { int hour; }; struct MqlTick { double bid, ask; datetime time; };
+struct MqlCalendarValue { ulong event_id; datetime time; }; struct MqlCalendarEvent { int importance, time_mode; };
+struct MqlTradeTransaction { int type; ulong deal; }; struct MqlTradeRequest {}; struct MqlTradeResult {};
+// ---- Monde simulé
+struct Bande { std::vector<double> mil, haut, bas; };
+struct Symb { double bid = 1.1000, ask = 1.1002; string base = "EUR", profit = "USD"; int d = 5; double contrat = 100000; Bande b4, b30; std::vector<double> r4, r30, atr, c4, c30, h30, l30; };
+struct Pos { ulong t; string s; int type; double lots, sl, tp; };
+namespace M {
+  inline std::map<string, Symb> symboles; inline std::vector<Pos> positions; inline datetime maintenant = 1798624800; // 2026-12-30 10:00 GMT
+  inline int decalage = 7200; inline bool reel = false, algo = true, hedge = true, calendrier = true, refus = false; inline double solde = 1000; inline std::vector<std::pair<string, std::pair<datetime, int>>> annonces;
+  inline std::map<ulong, std::map<int, long long>> deals; inline std::vector<string> alertes; inline ulong ticket = 1; inline int minStops = 0;
+  inline std::vector<std::pair<string, int>> handles; inline string dernierRetour;
+  inline std::function<int(const string &, const string &, const string &, string &)> web;
+  inline string enc(string s) { return s; }
+}
+inline int H(string s, int k) { M::handles.push_back({s, k}); return M::handles.size() - 1; }
+inline int iBands(string s, int p, int, int, double, int) { return H(s, p == PERIOD_H4 ? 0 : 1); } inline int iRSI(string s, int p, int, int) { return H(s, p == PERIOD_H4 ? 2 : 3); } inline int iATR(string s, int, int) { return H(s, 4); }
+// n valeurs à partir du décalage d ; la dernière du vecteur simulé est la bougie clôturée la plus récente (décalage 1)
+inline int Copie(std::vector<double> &src, int d, int n, Tab<double> &r) { int fin = (int)src.size() - (d - 1); if (d < 1 || fin - n < 0) return -1; r.v.assign(src.begin() + fin - n, src.begin() + fin); return n; }
+inline int CopyBuffer(int h, int t, int d, int n, Tab<double> &r) { auto [s, k] = M::handles[h]; Symb &x = M::symboles[s]; if (k < 2) { Bande &b = k ? x.b30 : x.b4; return Copie(t == 0 ? b.mil : t == 1 ? b.haut : b.bas, d, n, r); } return Copie(k == 2 ? x.r4 : k == 3 ? x.r30 : x.atr, d, n, r); }
+inline int CopyClose(string s, int p, int d, int n, Tab<double> &r) { return Copie(p == PERIOD_H4 ? M::symboles[s].c4 : M::symboles[s].c30, d, n, r); }
+inline int CopyHigh(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].h30, d, n, r); } inline int CopyLow(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].l30, d, n, r); }
+inline datetime TimeGMT() { return M::maintenant; } inline datetime TimeLocal() { return M::maintenant; } inline datetime TimeTradeServer() { return M::maintenant + M::decalage; }
+inline void TimeToStruct(datetime t, MqlDateTime &x) { x.hour = t / 3600 % 24; }
+inline long long AccountInfoInteger(int k) { return k == ACCOUNT_TRADE_MODE ? (M::reel ? 2 : 0) : k == ACCOUNT_MARGIN_MODE ? (M::hedge ? 2 : 0) : 1; } inline double AccountInfoDouble(int) { return M::solde; } inline string AccountInfoString(int) { return "USD"; }
+inline bool TerminalInfoInteger(int k) { return k == TERMINAL_CONNECTED || M::algo; } inline bool MQLInfoInteger(int) { return M::algo; }
+inline bool SymbolSelect(string s, bool) { return M::symboles.count(s); } inline bool SymbolInfoTick(string s, MqlTick &k) { if (!M::symboles.count(s)) return false; Symb &x = M::symboles[s]; k = {x.bid, x.ask, TimeTradeServer()}; return true; }
+inline string SymbolInfoString(string s, int k) { return k == SYMBOL_CURRENCY_BASE ? M::symboles[s].base : M::symboles[s].profit; }
+inline long long SymbolInfoInteger(string s, int k) { return k == SYMBOL_DIGITS ? M::symboles[s].d : k == SYMBOL_TRADE_STOPS_LEVEL ? M::minStops : 4; }
+inline double SymbolInfoDouble(string s, int k) { return k == SYMBOL_POINT || k == SYMBOL_TRADE_TICK_SIZE ? std::pow(10, -M::symboles[s].d) : k == SYMBOL_VOLUME_MAX ? 50 : 0.01; }
+inline int CalendarValueHistory(Tab<MqlCalendarValue> &v, datetime a, datetime b, const void *, string m) { v.v.clear(); if (!M::calendrier) return -1; int i = 0; for (auto &x : M::annonces) { if (x.first == m && x.second.first >= a && x.second.first < b) v.v.push_back({(ulong)i, x.second.first}); i++; } return v.v.size(); }
+inline bool CalendarEventById(ulong i, MqlCalendarEvent &e) { e = {M::annonces[i].second.second, 0}; return true; }
+inline int PositionsTotal() { return M::positions.size(); } inline string PositionGetSymbol(int i) { return M::positions[i].s; } inline int choisie = -1;
+inline bool PositionSelectByTicket(ulong t) { for (size_t i = 0; i < M::positions.size(); i++) if (M::positions[i].t == t) { choisie = i; return true; } return false; }
+inline string PositionGetString(int) { return M::positions[choisie].s; } inline long long PositionGetInteger(int) { return M::positions[choisie].type; } inline double PositionGetDouble(int) { return M::positions[choisie].sl; }
+inline bool HistoryDealSelect(ulong d) { return M::deals.count(d); } inline long long HistoryDealGetInteger(ulong d, int k) { return M::deals[d][k]; }
+inline bool OrderCalcProfit(ENUM_ORDER_TYPE t, string s, double l, double a, double b, double &p) { p = (t == ORDER_TYPE_BUY ? b - a : a - b) * M::symboles[s].contrat * l; return true; }
+inline bool OrderCalcMargin(ENUM_ORDER_TYPE, string s, double l, double p, double &m) { m = l * p * M::symboles[s].contrat / 500; return true; }
+struct CTrade { uint code = 0; double vol = 0, px = 0; void SetExpertMagicNumber(ulong) {} void SetDeviationInPoints(ulong) {} bool SetTypeFillingBySymbol(string) { return true; }
+  bool PositionOpen(string s, ENUM_ORDER_TYPE t, double l, double p, double sl, double tp, string) { if (M::refus) { code = 10019; return false; } M::positions.push_back({M::ticket++, s, t, l, sl, tp}); code = TRADE_RETCODE_DONE; vol = l; px = p; return true; }
+  bool PositionClose(ulong t) { for (size_t i = 0; i < M::positions.size(); i++) if (M::positions[i].t == t) { M::positions.erase(M::positions.begin() + i); return true; } return false; }
+  uint ResultRetcode() { return code; } double ResultVolume() { return vol; } double ResultPrice() { return px; } string ResultRetcodeDescription() { return "refus simule"; } };
+inline double MathFloor(double x) { return std::floor(x); } inline double MathCeil(double x) { return std::ceil(x); } inline double MathMin(double a, double b) { return std::min(a, b); } inline double NormalizeDouble(double x, int d) { double p = std::pow(10, d); return std::round(x * p) / p; }
+inline string DoubleToString(double x, int d) { char b[64]; snprintf(b, 64, "%.*f", d, x); return b; } inline string IntegerToString(long long x) { return std::to_string(x); } inline double StringToDouble(string s) { return atof(s.c_str()); }
+inline int StringLen(string s) { return s.size(); } inline string StringSubstr(string s, int a, int n) { return s.substr(a, n); }
+inline int StringSplit(string s, char c, Tab<string> &r) { r.v.clear(); size_t a = 0, b; while ((b = s.find(c, a)) != string::npos) { r.v.push_back(s.substr(a, b - a)); a = b + 1; } r.v.push_back(s.substr(a)); return r.v.size(); }
+inline void StringTrimLeft(string &s) { s.erase(0, s.find_first_not_of(" ")); } inline void StringTrimRight(string &s) { s.erase(s.find_last_not_of(" ") + 1); }
+inline int StringReplace(string &s, string a, string b) { size_t p = 0; int n = 0; while ((p = s.find(a, p)) != string::npos) { s.replace(p, a.size(), b); p += b.size(); n++; } return n; }
+inline int StringToCharArray(string s, Tab<char> &r, int, int, int) { r.v.assign(s.begin(), s.end()); r.v.push_back(0); return r.v.size(); } inline string CharArrayToString(Tab<char> &r, int, int, int) { return string(r.v.begin(), r.v.end()); }
+inline int WebRequest(string m, string u, string h, int, Tab<char> &d, Tab<char> &r, string &) { string rep; int c = M::web(u, h, string(d.v.begin(), d.v.end()), rep); r.v.assign(rep.begin(), rep.end()); return c; }
+inline void ResetLastError() {} inline int GetLastError() { return 4014; } inline void EventSetTimer(int) {} inline void EventKillTimer() {} inline void Comment(string) {} inline void Alert(string s) { M::alertes.push_back(s); }
+template<class... A> void Print(A... a) { ((M::dernierRetour = string(a)), ...); }
