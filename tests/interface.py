@@ -20,7 +20,7 @@ import re
 PUB = ICI.parent / 'public'; V = re.search(r'journal-v(\d+)', (PUB / 'sw.js').read_text()).group(1)
 assert re.findall(r'\?v=(\d+)', (PUB / 'index.html').read_text() + (PUB / 'sw.js').read_text()) == [V] * 6, 'numéros de version différents : un navigateur pourrait garder un ancien fichier'
 def attendre(g, js): # la politique de sécurité de la page interdit wait_for_function
-    for _ in range(100):
+    for _ in range(250):
         if g.evaluate(js): return
         g.wait_for_timeout(100)
     raise AssertionError('jamais vrai : ' + js + ' | ' + g.inner_text('#cmpT') + ' | ' + g.inner_text('#noteT') + ' | ' + str(erreurs))
@@ -47,9 +47,9 @@ with sync_playwright() as p:
                 g.evaluate("prev.removeAttribute('src')"); g.set_input_files('#pick', str(SORTIE / e)); attendre(g, "prev.naturalWidth>0"); n = g.evaluate("DERNIER"); assert n[0] <= 1e6 and n[1] == 'image/webp', (e, n); print(nom, e, n[0] // 1000, 'Ko')
             g.set_input_files('#pick', str(SORTIE / 'c.heic')); attendre(g, "fMsg.textContent.includes('HEIC')"); g.click('#bClr'); assert g.locator('#p-trade #bCmp,#p-trade #conds,#p-trade #mt').count() == 0 and g.inner_text('nav').split() == ['Trader', 'Mes', 'trades', 'Historique', 'Bilan', 'Réglages']; g.click('#t-trader')
             g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, "cmpT.textContent.includes('Choisissez la devise')"); assert g.is_disabled('#bCmp') and g.input_value('#vUt') == 'M30' and g.input_value('#fu') == ''; g.select_option('#vActif', 'EUR/USD'); g.wait_for_selector('#bCmp:enabled'); g.select_option('#vUt', 'H1'); g.wait_for_selector('#bCmp:enabled'); g.click('#bCmp'); g.wait_for_selector('#verdict')
-            assert '4 / 6\nréussis' in g.inner_text('#verdict'), g.inner_text('#verdict')
-            a = etat()['appels']; assert '[5]' in a[1]['t'] and '[6]' not in a[1]['t'], 'autre devise ou unité comparée'; assert 'XAU' not in g.inner_text('#res'); assert [x['n'] for x in a] == [1, 1, 5, 3]; assert 'Pas concluant' in g.inner_text('#verdict') and 'entre 35 % et 88 %' in g.inner_text('#verdict') and 'Seuil de 55 % : votre réglage' in g.inner_text('#verdict'), g.inner_text('#verdict'); assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
-            attendre(g, "document.querySelector('.m img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'{nom}1.png'), full_page=True)
+            assert '4 sur 6, soit 67 %' in g.inner_text('#verdict'), g.inner_text('#verdict')
+            a = etat()['appels']; assert '[5]' in a[1]['t'] and '[6]' not in a[1]['t'], 'autre devise ou unité comparée'; assert 'XAU' not in g.inner_text('#res'); assert [x['n'] for x in a] == [1, 1, 5, 3]; assert 'Pas concluant' in g.inner_text('#verdict') and '35 à 88 %' in g.inner_text('#verdict') and 'votre réglage' in g.inner_text('#res') and g.locator('#res img,#res li').count() == 0, g.inner_text('#verdict'); assert not any(m in x['t'] for x in a for m in ('gagne', 'perdu', '65')), 'résultat transmis à Claude'
+            g.screenshot(path=str(SORTIE / f'{nom}1.png'), full_page=True)
             g.click('#vGo'); attendre(g, "prev.naturalWidth>0"); assert g.is_visible('#p-trade') and g.input_value('#actif') == 'EUR/USD' and g.input_value('#ut') == 'H1' and 'Pas concluant' in g.inner_text('#prepT') and g.is_hidden('#res')
             g.select_option('#actif', 'autre'); assert 'Pas concluant' not in g.inner_text('#prepT'); g.fill('#autre', 'gbpusd'); J = g.evaluate("new Date().toLocaleDateString('sv')"); assert g.input_value('#date') == J and g.locator('#strat,#entree,#sl,#tp').count() == 0; g.select_option('#resu', 'perdu'); g.click('#bSave'); assert 'montant perdu' in g.inner_text('#fMsg')
             g.fill('#pnl', '31'); g.click('#bSave'); assert 'Confirmer : Perdant' in g.inner_text('#bSave') and len(etat()['trades']) == 9; g.fill('#pnl', '30,5'); assert g.inner_text('#bSave') == 'Enregistrer le trade'

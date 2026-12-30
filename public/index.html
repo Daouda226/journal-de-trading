@@ -73,19 +73,11 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;paddi
 #verdict{padding:18px;border-radius:8px;color:#fff;background:#55534d}
 #verdict.ok{background:#08704f}#verdict.no{background:#a92716}
 #verdict>b{display:block;font-size:24px;line-height:1.15}#verdict>p{margin-top:6px}
-.chif{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin-top:14px}
-.chif div{background:#ffffff24;border-radius:8px;padding:10px 12px}.chif b{display:block;font-size:24px;line-height:1.1}
-.chif span{display:block;font-size:14px}.chif small{display:block;font-size:13px;opacity:.9;margin-top:4px}.chif i{font-style:normal;margin-right:4px}
-#res h3{margin-top:22px}.ms{list-style:none;padding:0;margin:0}.m p{margin-top:4px}.m.hors{opacity:.75}
+.chif{margin:14px 0 0}.chif div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;padding:9px 0;border-top:1px solid #ffffff40}.chif dt{flex:0 1 auto}.chif dd{margin:0 0 0 auto;font-weight:600;font-variant-numeric:tabular-nums}
 .mh{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:14px;font-weight:600;background:var(--soft)}.pill.g{background:var(--win);color:var(--bg)}.pill.p{background:var(--loss);color:var(--bg)}
-.sim{display:flex;align-items:center;gap:10px;margin-top:6px}.sim .bar{flex:1;margin:0}
-.note{border-left:3px solid var(--line);padding-left:10px;color:var(--mute);font-size:14px;font-style:italic}
-#res details{margin-top:18px}#res summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
-.m{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;padding-block:14px;border-bottom:1px solid var(--line)}
-.m img,.t img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px;background:var(--soft);cursor:zoom-in;display:block}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:14px;font-weight:600;background:var(--soft)}
+.t img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px;background:var(--soft);cursor:zoom-in;display:block}
 .bar{height:8px;background:var(--soft);border-radius:4px;margin-block:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--link)}
-@media(max-width:560px){.m{grid-template-columns:84px minmax(0,1fr);gap:10px}.chif{gap:8px}.chif b{font-size:20px}.chif div{padding:8px 10px}.chif small{font-size:12px}}
 #p-login{display:grid;align-content:center;width:100%;max-width:380px;margin-inline:auto;min-height:calc(100vh - 150px);min-height:calc(100dvh - 150px)}
 #p-login h2,#p-login>.mute,#inMsg{text-align:center}#inMsg:empty{display:none}
 #p-login button{width:100%}
@@ -273,7 +265,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=37"></script>
-<script src="fichiers.js?v=37"></script>
-<script src="app.js?v=37"></script>
+<script src="backend.js?v=38"></script>
+<script src="fichiers.js?v=38"></script>
+<script src="app.js?v=38"></script>
 </body></html>

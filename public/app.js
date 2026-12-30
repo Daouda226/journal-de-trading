@@ -207,13 +207,13 @@ $('bCmp').onclick=async()=>{
     if(me!==run)return;
     if(!r||r.lisible===false)throw{code:'illisible'};
     sig=String(r.description||'').slice(0,700);
-    const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i)).map(x=>({t:cand[x.i],s:Math.max(0,Math.min(100,Math.round(+x.score))),why:String(x.raison||''),eye:false})).sort((a,b)=>b.s-a.s);
+    const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i)).map(x=>({t:cand[x.i],s:Math.max(0,Math.min(100,Math.round(+x.score)))})).sort((a,b)=>b.s-a.s);
     // Deuxième regard, image contre image, sur les plus proches
     const top=m.slice(0,8).filter(x=>x.t.photo);
     for(let d=0;d<top.length;d+=imgMax-1){
       const lot=top.slice(d,d+imgMax-1);st(`Vérification visuelle des plus proches, ${Math.min(d+lot.length,top.length)} sur ${top.length}…`);let v;
       try{v=(await B.analyse('verifier',[img,...lot.map(x=>x.t.photo)],[],c.signal)).comparaisons}catch(e){if(!d||e?.code==='arret')throw e;break} // le premier lot suffit pour un avis
-      if(Array.isArray(v))for(const y of v){const x=lot[y?.n-1];if(x&&Number.isFinite(+y.score)){x.s=Math.max(0,Math.min(100,Math.round(+y.score)));x.why=String(y.commun||'')+(y.difference?' Différence : '+y.difference:'');x.eye=true}}
+      if(Array.isArray(v))for(const y of v){const x=lot[y?.n-1];if(x&&Number.isFinite(+y.score)){x.s=Math.max(0,Math.min(100,Math.round(+y.score)));}}
     }
     if(me!==run)return;
     verdict(m.sort((a,b)=>b.s-a.s),cand);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
@@ -237,11 +237,10 @@ function verdict(m,cand){
   else if(haut<se.v){c='no';h='À éviter selon vos règles';p=`Même avec la marge d’erreur, le taux de réussite reste sous les ${seuil} % nécessaires.`}
   else{h='Pas concluant';p=bas>se.v?'Le taux est bon, mais ces trades ne vous ont pas rapporté au total.':'Ces trades ne permettent pas de trancher : le résultat peut venir du hasard. Appuyez-vous sur votre plan, pas sur cet avis.'}
   avis={titre:h,n:s.n,taux:s.rate};
-  const tuile=(v,l,d,b)=>`<div><b>${v}</b><span>${l}</span><small><i aria-hidden="true">${b?'✓':'✗'}</i>${d}</small></div>`;
-  const chif=s.n?`<div class="chif">${tuile(s.rate+' %','de réussite',`seuil ${seuil} %`,s.rate>=se.v)}${tuile(`${s.g} / ${s.n}`,'réussis',`minimum ${rules.n}`,s.n>=rules.n)}${s.nv?tuile(esc(money(s.sum)),'résultat cumulé',s.sum>0?'positif':'pas positif',s.sum>0):''}</div><p style="margin-top:12px">Vrai taux probable : entre ${Math.round(bas)} % et ${Math.round(haut)} %.${tous.n>s.n?` Tous vos trades ${esc(ctx)} : ${tous.rate} % sur ${tous.n}.`:''}</p><p>${se.de==='regle'?`Seuil de ${seuil} % : votre réglage.`:`Seuil de ${seuil} % : le taux à dépasser pour gagner, vu vos gains et pertes moyens${se.de==='tous'?', tous trades confondus':''}.`}</p>`:'';
-  const carte=x=>{const r=x.t.resu,v=x.t.pnl;return `<li class="m${x.s<rules.sim?' hors':''}">${pic(x.t.photo,x.t.vue)}<div><div class="mh"><span class="pill${r==='gagne'?' g':r==='perdu'?' p':''}">${RES[r]||''}</span>${typeof v==='number'?`<b class="${v>0?'win':v<0?'loss':''}">${esc(money(v))}</b>`:''}</div><div class="sim"><div class="bar"><i style="width:${x.s}%"></i></div><b>${x.s} %</b></div><p class="mute">${esc(day(x.t.date))} · ${esc(x.t.actif)} · ${x.eye?'vérifié sur image':'d’après la description'}</p>${x.why?`<p>${esc(x.why)}</p>`:''}${x.t.com?`<p class="note">${esc(x.t.com)}</p>`:''}</div></li>`};
-  const pris=k.slice(0,6),hors=m.filter(x=>x.s<rules.sim).slice(0,4);
-  $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p>${chif}</div><p class="mute" style="margin-top:8px">Calculé sur vos trades ${esc(ctx)} passés. Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>${pris.length?`<h3>Trades pris en compte${k.length>pris.length?` (${pris.length} sur ${k.length})`:` (${k.length})`}</h3><ul class="ms">${pris.map(carte).join('')}</ul>`:''}${hors.length?`<details${pris.length?'':' open'}><summary>Moins semblables, non comptés (${hors.length})</summary><p class="mute">Sous votre seuil de ressemblance de ${rules.sim} %.</p><ul class="ms">${hors.map(carte).join('')}</ul></details>`:''}`;
+  const ligne=(l,v)=>`<div><dt>${l}</dt><dd>${v}</dd></div>`;
+  const chif=s.n?`<dl class="chif">${ligne('Trades semblables',`${s.n}`)}${ligne('Réussis',`${s.g} sur ${s.n}, soit ${s.rate} %`)}${ligne('Taux nécessaire',seuil+' %')}${ligne('Vrai taux probable',`${Math.round(bas)} à ${Math.round(haut)} %`)}${s.nv?ligne('Résultat cumulé',esc(money(s.sum))):''}${tous.n>s.n?ligne(`Tous vos trades ${esc(ctx)}`,`${tous.rate} % sur ${tous.n}`):''}</dl>`:'';
+  const origine=!s.n?'':se.de==='regle'?'Le taux nécessaire est votre réglage. ':`Le taux nécessaire vient de vos gains et pertes moyens${se.de==='tous'?', tous trades confondus':''}. `;
+  $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p>${chif}</div><p class="mute" style="margin-top:10px">${origine}Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>`;
   $('res').hidden=false;
 }
 
