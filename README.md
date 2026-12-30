@@ -109,7 +109,7 @@ Sans Internet, l'application affiche la dernière copie des trades. Un nouveau t
 
 ## Onglets
 
-**Trader** sert avant l'entrée : comparaison à l'historique, conditions à cocher, boutons Acheter et Vendre. **Enregistrer dans Mes trades** reprend la photo, la devise, l'avis et les conditions. **Mes trades** sert à saisir ou clôturer un trade ; l'avis s'efface si la photo, la devise, le sens ou l'unité de temps change.
+**Trader** sert avant l'entrée : comparaison à l'historique, conditions à cocher, boutons Acheter et Vendre. Ces boutons restent bloqués tant que toutes les conditions ne sont pas cochées ; changer de devise ou de sens décoche tout. **Enregistrer dans mes trades** reprend la photo, la devise, l'avis et les conditions. **Mes trades** sert à saisir ou clôturer un trade ; l'avis s'efface si la photo, la devise, le sens ou l'unité de temps change.
 
 ## Trader avec MetaTrader 5
 

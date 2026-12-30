@@ -42,8 +42,9 @@ with sync_playwright() as p:
             # Hors ligne : trade perdant gardé, relu après rechargement, envoyé une seule fois
             g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.wait_for_timeout(500); etat('?panne=1'); g.click('#t-trade'); photo(); g.select_option('#actif', 'EUR/USD')
             g.click('#t-trader')
+            g.select_option('#vActif', 'EUR/USD')
             for k in (0, 1): g.check(f'#conds input >> nth={k}')
-            g.select_option('#vActif', 'EUR/USD'); photo('#vPick', 'c.jpg', 'vPrev'); g.click('#vGo'); g.click('#vGo') if g.is_visible('#p-trader') else None; assert '2 sur 2' in g.inner_text('#prepT')
+            photo('#vPick', 'c.jpg', 'vPrev'); g.click('#vGo'); g.click('#vGo') if g.is_visible('#p-trader') else None; assert '2 sur 2' in g.inner_text('#prepT')
             g.select_option('#resu', 'perdu'); g.fill('#pnl', '10'); photo('#pick2', 'sortie.jpg', 'prev2'); g.click('#bSave'); g.click('#bSave'); attendre(g, "fMsg.textContent.includes('gardé sur cet appareil')&&k1.textContent==='11'"); assert len(etat()['trades']) == 10
             g.click('#t-trader'); assert 'atteinte' in g.inner_text('#alerte'); g.reload(); attendre(g, "k1.textContent==='11'"); g.click('#t-histo'); assert "attente d’Internet" in g.inner_text('#list'); attendre(g, "document.querySelector('#list img[data-v]').naturalWidth>0"); g.click('#list img[data-v]'); attendre(g, 'zImg.naturalWidth>0'); g.click('#zClose'); g.screenshot(path=str(SORTIE / f'n-{nom}-attente.png'))
             # Deuxième trade en cours : supprimable tant qu'il attend

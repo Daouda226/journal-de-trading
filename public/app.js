@@ -93,7 +93,7 @@ $('vClr').onclick=()=>{resetCmp();vPhoto=null;voirV('')};
 $('vDrop').ondragover=e=>{e.preventDefault();$('vDrop').classList.add('on')};$('vDrop').ondragleave=()=>$('vDrop').classList.remove('on');
 $('vDrop').ondrop=e=>{e.preventDefault();$('vDrop').classList.remove('on');prendreV(e.dataTransfer.files[0])};
 for(const i of['vSens','vActif','vUt'])$(i).addEventListener('change',()=>{
-  const s=sig;resetCmp();sig=s;if(i==='vActif'){const x=mt?.etat?.symboles.find(x=>x.n===$('vActif').value);if(x&&!mtEnvoi&&x.s!==mtSym){mtSym=x.s;$('mtP').value='';mtDit='';$('mtS').innerHTML=''}voirMt();voirNews()}gate();
+  const s=sig;resetCmp();sig=s;if(i!=='vUt')decocher();if(i==='vSens')voirMt();if(i==='vActif'){const x=mt?.etat?.symboles.find(x=>x.n===$('vActif').value);if(x&&!mtEnvoi&&x.s!==mtSym){mtSym=x.s;$('mtP').value='';mtDit='';$('mtS').innerHTML=''}voirMt();voirNews()}gate();
 });
 // Reprend tout dans Mes trades pour l'enregistrement
 $('vGo').onclick=()=>{
@@ -363,6 +363,9 @@ let mt=null,mtSym='',mtEnvoi=false,mtId='',mtDit='',mtLe=0;
 const REGLES_MT=['Tendance H4','Cassure M30 clôturée hors de la bande','Bandes resserrées avant la cassure','RSI M30 dans la zone','Horaires du plan','Pas d’annonce importante','Volatilité','Marché ouvert','Pas de position déjà ouverte'];
 const prixMt=(n,d)=>n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false}),sommeMt=(n,m)=>n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+m;
 const ERRMT={mt5_absent:'MT5 ne répond plus. Rien n’a été envoyé.',mt5_bloque:'MT5 bloque les ordres. Rien n’a été envoyé.',mt5_plan:'Le plan n’est plus respecté. Rien n’a été envoyé.',mt5_stop:'Le stop est du mauvais côté du prix. Rien n’a été envoyé.',mt5_occupe:'Un ordre est déjà en cours. Attendez sa réponse.',session:'Votre session a expiré. Reconnectez-vous.'};
+// Conditions pas encore cochées. Elles valent pour une devise et un sens : en changer les décoche.
+const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('conds',mesConds(),[]);
+$('conds').addEventListener('change',()=>voirMt());
 async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;mt=x;mtLe=Date.now();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
 function voirMt(){
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
@@ -372,24 +375,25 @@ function voirMt(){
   if(s){
     mtSym=s.s;const bon=x=>!x.includes('0'),h=l.map(x=>`<button type="button" data-s="${esc(x.s)}" aria-pressed="${x===s}">${esc(x.n)}${bon(x.a)?' ▲':bon(x.v)?' ▼':''}</button>`).join('');if($('mtS').innerHTML!==h&&!$('mtS').contains(document.activeElement)||!$('mtS').children.length||![...$('mtS').children].some(b=>b.dataset.s===mtSym&&b.getAttribute('aria-pressed')==='true'))$('mtS').innerHTML=h;
     const c=x=>x==='1'?'<td class="oui" aria-label="oui">✓</td>':'<td class="non" aria-label="non">✗</td>';$('mtT').tBodies[0].innerHTML=REGLES_MT.map((r,i)=>`<tr><td>${r}</td>${c(s.a[i])}${c(s.v[i])}</tr>`).join('');
-    const p=num($('mtP').value),libre=!e.blocage&&!lim&&!mtEnvoi,sens=p>0?(p<s.bid?'achat':p>s.ask?'vente':''):'';
-    $('mtA').disabled=!(libre&&bon(s.a)&&sens==='achat');$('mtV').disabled=!(libre&&bon(s.v)&&sens==='vente');
+    const p=num($('mtP').value),libre=!e.blocage&&!lim&&!mtEnvoi&&!restent(),sens=p>0?(p<s.bid?'achat':p>s.ask?'vente':''):'';
+    $('mtA').disabled=!(libre&&bon(s.a)&&sens==='achat'&&$('vSens').value==='achat');$('mtV').disabled=!(libre&&bon(s.v)&&sens==='vente'&&$('vSens').value==='vente');
+    $('mtR').hidden=!restent()||!!e.blocage||!!lim;$('mtR').textContent=`Cochez vos conditions pour débloquer Acheter et Vendre : il en reste ${restent()}.`;
     const px=sens==='achat'?s.ask:s.bid,obj=px+(px-p)*e.gain;
-    $('mtI').textContent=`Prix : ${prixMt(s.bid,s.d)} / ${prixMt(s.ask,s.d)}.`+(p>0?sens?` Objectif : environ ${prixMt(obj,s.d)} (${e.gain.toLocaleString('fr-FR')} fois le risque).`:' Le stop est entre les deux prix.':bon(s.a)||bon(s.v)?' Le plan est respecté : indiquez votre stop, sous le prix pour acheter, au-dessus pour vendre.':' Aucun signal conforme à votre plan pour le moment.');
+    $('mtI').textContent=`Prix : ${prixMt(s.bid,s.d)} / ${prixMt(s.ask,s.d)}.`+(p>0?sens&&sens!==$('vSens').value?` Ce stop correspond à ${sens==='achat'?'un achat':'une vente'} : changez « Sens du trade » ou le stop.`:sens?` Objectif : environ ${prixMt(obj,s.d)} (${e.gain.toLocaleString('fr-FR')} fois le risque).`:' Le stop est entre les deux prix.':bon(s.a)||bon(s.v)?' Le plan est respecté : indiquez votre stop, sous le prix pour acheter, au-dessus pour vendre.':' Aucun signal conforme à votre plan pour le moment.');
   }
   const o=mt.ordre;if(o&&mtId===o.id){
-    const r=o.reponse,t={attente:'Ordre envoyé à MT5…',envoye:'MT5 exécute l’ordre…',execute:r?`Trade ouvert : ${o.sens==='achat'?'achat':'vente'} ${o.devise}, ${r.lots.toLocaleString('fr-FR')} lot à ${r.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}, stop ${r.stop.toLocaleString('fr-FR',{maximumFractionDigits:5})}, objectif ${r.objectif.toLocaleString('fr-FR',{maximumFractionDigits:5})}. Touchez « Enregistrer dans Mes trades » pour le garder dans votre journal.`:'',refuse:'Ordre refusé : '+(r?.m||'')+'.',expire:'MT5 n’a pas pris l’ordre à temps. Il est annulé.',inconnu:'Pas de réponse de MT5. Vérifiez vos positions dans MT5 avant de recommencer.'}[o.statut];
+    const r=o.reponse,t={attente:'Ordre envoyé à MT5…',envoye:'MT5 exécute l’ordre…',execute:r?`Trade ouvert : ${o.sens==='achat'?'achat':'vente'} ${o.devise}, ${r.lots.toLocaleString('fr-FR')} lot à ${r.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}, stop ${r.stop.toLocaleString('fr-FR',{maximumFractionDigits:5})}, objectif ${r.objectif.toLocaleString('fr-FR',{maximumFractionDigits:5})}. Touchez « Enregistrer dans mes trades » pour le garder dans votre journal.`:'',refuse:'Ordre refusé : '+(r?.m||'')+'.',expire:'MT5 n’a pas pris l’ordre à temps. Il est annulé.',inconnu:'Pas de réponse de MT5. Vérifiez vos positions dans MT5 avant de recommencer.'}[o.statut];
     if(!['attente','envoye'].includes(o.statut)){mtId='';mtEnvoi=false;if(o.statut==='execute'){if($('vActif').value!==o.devise||$('vSens').value!==o.sens){resetCmp();listerV(o.devise);$('vSens').value=o.sens}$('mtP').value='';gate();voirNews()}setTimeout(voirMt)}
     mtDit=t;$('mtM').className=o.statut==='execute'?'win':['refuse','inconnu'].includes(o.statut)?'loss':'';
   }
   $('mtM').textContent=mtDit;
 }
-$('mtS').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||mtEnvoi)return;mtSym=b.dataset.s;const x=mt.etat.symboles.find(x=>x.s===mtSym);if(x&&x.n!==$('vActif').value){const g=sig;resetCmp();sig=g;listerV(x.n);gate();voirNews()}$('mtP').value='';mtDit='';$('mtM').className='';$('mtS').innerHTML='';voirMt()};
+$('mtS').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||mtEnvoi)return;mtSym=b.dataset.s;const x=mt.etat.symboles.find(x=>x.s===mtSym);if(x&&x.n!==$('vActif').value){const g=sig;resetCmp();sig=g;decocher();listerV(x.n);gate();voirNews()}$('mtP').value='';mtDit='';$('mtM').className='';$('mtS').innerHTML='';voirMt()};
 $('mtP').oninput=voirMt;
 $('mtO').onclick=async e=>{
-  const b=e.target.closest('[data-sens]'),s=mt?.etat?.symboles.find(x=>x.s===mtSym),stop=num($('mtP').value);if(!b||b.disabled||mtEnvoi||!s)return;
+  const b=e.target.closest('[data-sens]'),s=mt?.etat?.symboles.find(x=>x.s===mtSym),stop=num($('mtP').value);if(!b||b.disabled||mtEnvoi||!s||restent())return;
   // La confirmation ne vaut que pour ce marché, ce sens et ce stop
-  const cle=[mtSym,b.dataset.sens,stop].join();if(b.dataset.cle!==cle){b.dataset.cle=cle;const t=b.dataset.sens==='achat'?'Acheter':'Vendre';b.textContent=`Confirmer : ${t.toLowerCase()} ${s.n}`;const r=mesConds().length-coches('conds').length;mtDit=r?`${r} condition${r>1?'s':''} non cochée${r>1?'s':''} dans votre liste.`:'';$('mtM').className='';$('mtM').textContent=mtDit;setTimeout(()=>{if(b.dataset.cle===cle){delete b.dataset.cle;b.textContent=t}},8000);return}
+  const cle=[mtSym,b.dataset.sens,stop].join();if(b.dataset.cle!==cle){b.dataset.cle=cle;const t=b.dataset.sens==='achat'?'Acheter':'Vendre';b.textContent=`Confirmer : ${t.toLowerCase()} ${s.n}`;mtDit='';$('mtM').className='';$('mtM').textContent=mtDit;setTimeout(()=>{if(b.dataset.cle===cle){delete b.dataset.cle;b.textContent=t}},8000);return}
   delete b.dataset.cle;b.textContent=b.dataset.sens==='achat'?'Acheter':'Vendre';mtEnvoi=true;mtId=crypto.randomUUID();mtDit='Envoi de l’ordre…';$('mtM').className='';const id=mtId;voirMt();
   try{mt=await B.ordreMt5({id,symbole:mtSym,sens:b.dataset.sens,stop},uid);mtLe=Date.now()}
   catch(x){if(x?.code==='reseau')mtDit='Connexion coupée : l’ordre est peut-être parti. Attendez la réponse ou vérifiez dans MT5.';else{mtId='';mtEnvoi=false;mtDit=ERRMT[x?.code]||'L’ordre n’a pas été envoyé. Réessayez.';$('mtM').className='loss'}
