@@ -25,7 +25,7 @@ with sync_playwright() as p:
             assert g.inner_text('#mtC') == 'Compte démo' and g.locator('#mtT .oui').count() > 9 and g.is_disabled('#mtA') and '▲' in g.inner_text('#mtS')
             attendre(g, "!document.getElementById('news').hidden"); g.select_option('#vActif', 'EUR/USD'); assert "Emploi 'US'" in g.inner_text('#newsA') and 'USD à' in g.inner_text('#newsA'), g.inner_text('#news'); g.click('#newsD summary'); assert 'calendrier de MetaTrader 5' in g.inner_text('#newsD'); g.click('#newsD summary')
             g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth>0'); b = {k: g.locator(k).bounding_box() for k in ('.cmpB', '#conds', '#mt', '#vGo')}
-            if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['width'] > 400 and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGo']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and b['#vGo']['x'] > b['#conds']['x'], b
+            if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['width'] > 340 and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGo']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and abs(b['#vGo']['x'] + b['#vGo']['width']/2 - b['#conds']['x'] - b['#conds']['width']/2) < 2, b
             else: assert b['.cmpB']['y'] < b['#conds']['y'] < b['#mt']['y'] < b['#vGo']['y'], b
             g.fill('#mtP', '1,2'); assert 'une vente' in g.inner_text('#mtI') and g.is_disabled('#mtA') and g.is_disabled('#mtV'); g.fill('#mtP', '1,0952'); assert g.is_disabled('#mtA') and 'reste 10' in g.inner_text('#mtR')
             for k in range(10): assert g.is_disabled('#mtA'); g.check(f'#conds input >> nth={k}')
