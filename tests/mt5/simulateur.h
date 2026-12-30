@@ -17,24 +17,25 @@ template<class T> int ArrayResize(Tab<T> &a, int n) { a.v.resize(n); return n; }
 template<class T> int ArrayCopy(Tab<T> &a, Tab<T> &b) { a.v = b.v; return a.v.size(); }
 template<class T> bool ArraySort(Tab<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
 enum { INIT_SUCCEEDED, INIT_PARAMETERS_INCORRECT, WHOLE_ARRAY = -1, CP_UTF8 = 65001, INVALID_HANDLE = -1, PRICE_CLOSE = 1, PERIOD_M30 = 30, PERIOD_H4 = 240 };
-enum { ACCOUNT_TRADE_MODE, ACCOUNT_TRADE_ALLOWED, ACCOUNT_TRADE_EXPERT, ACCOUNT_MARGIN_MODE, ACCOUNT_CURRENCY, ACCOUNT_EQUITY, ACCOUNT_BALANCE, ACCOUNT_MARGIN_FREE, TERMINAL_CONNECTED, TERMINAL_TRADE_ALLOWED, MQL_TRADE_ALLOWED };
+enum { ACCOUNT_TRADE_MODE, ACCOUNT_TRADE_ALLOWED, ACCOUNT_TRADE_EXPERT, ACCOUNT_MARGIN_MODE, ACCOUNT_CURRENCY, ACCOUNT_EQUITY, ACCOUNT_BALANCE, ACCOUNT_MARGIN_FREE, TERMINAL_CONNECTED, TERMINAL_TRADE_ALLOWED, MQL_TRADE_ALLOWED, MQL_TESTER, ACCOUNT_LOGIN, ACCOUNT_SERVER };
 enum { ACCOUNT_TRADE_MODE_DEMO, ACCOUNT_TRADE_MODE_REAL = 2, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING = 2 };
 enum { SYMBOL_CURRENCY_BASE, SYMBOL_CURRENCY_PROFIT, SYMBOL_TRADE_MODE, SYMBOL_DIGITS, SYMBOL_POINT, SYMBOL_TRADE_STOPS_LEVEL, SYMBOL_TRADE_TICK_SIZE, SYMBOL_VOLUME_STEP, SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_TRADE_MODE_FULL = 4 };
 enum { CALENDAR_IMPORTANCE_LOW = 1, CALENDAR_IMPORTANCE_HIGH = 3, CALENDAR_TIMEMODE_DATETIME = 0 };
 enum ENUM_ORDER_TYPE { ORDER_TYPE_BUY, ORDER_TYPE_SELL };
 enum { TRADE_RETCODE_PLACED = 10008, TRADE_RETCODE_DONE = 10009, TRADE_RETCODE_DONE_PARTIAL = 10010, TRADE_RETCODE_TIMEOUT = 10012, TRADE_RETCODE_CONNECTION = 10031 };
-enum { POSITION_SYMBOL, POSITION_TYPE, POSITION_SL, POSITION_TYPE_BUY = 0, TRADE_TRANSACTION_DEAL_ADD = 6, DEAL_ENTRY = 10, DEAL_MAGIC, DEAL_REASON, DEAL_TIME, DEAL_POSITION_ID, DEAL_ENTRY_IN = 0, DEAL_REASON_CLIENT = 0, DEAL_REASON_MOBILE = 1, DEAL_REASON_WEB = 2 };
+enum { POSITION_SYMBOL, POSITION_TYPE, POSITION_SL, POSITION_TYPE_BUY = 0, TRADE_TRANSACTION_DEAL_ADD = 6, DEAL_ENTRY = 10, DEAL_MAGIC, DEAL_REASON, DEAL_TIME, DEAL_POSITION_ID, DEAL_PROFIT, DEAL_SWAP, DEAL_COMMISSION, DEAL_FEE, DEAL_VOLUME, DEAL_ENTRY_IN = 0, DEAL_ENTRY_OUT = 1, DEAL_REASON_CLIENT = 0, DEAL_REASON_MOBILE = 1, DEAL_REASON_WEB = 2 };
 struct MqlDateTime { int hour; }; struct MqlTick { double bid, ask; datetime time; };
 struct MqlCalendarValue { ulong event_id; datetime time; }; struct MqlCalendarEvent { int importance, time_mode; string name; };
 struct MqlTradeTransaction { int type; ulong deal; }; struct MqlTradeRequest {}; struct MqlTradeResult {};
 // ---- Monde simulé
 struct Bande { std::vector<double> mil, haut, bas; };
 struct Symb { double bid = 1.1000, ask = 1.1002; string base = "EUR", profit = "USD"; int d = 5; double contrat = 100000; Bande b4, b30; std::vector<double> r4, r30, atr, c4, c30, h30, l30; };
+struct Deal { ulong pos; int entree; double profit, frais, vol; datetime t; };
 struct Pos { ulong t; string s; int type; double lots, sl, tp; };
 namespace M {
   inline std::map<string, Symb> symboles; inline std::vector<Pos> positions; inline datetime maintenant = 1798624800; // 2026-12-30 10:00 GMT
   inline int decalage = 7200; inline bool reel = false, algo = true, hedge = true, calendrier = true, refus = false; inline double solde = 1000; inline std::vector<std::pair<string, std::pair<datetime, int>>> annonces;
-  inline std::map<ulong, std::map<int, long long>> deals; inline std::vector<string> alertes; inline ulong ticket = 1; inline int minStops = 0;
+  inline std::map<ulong, std::map<int, long long>> deals; inline std::vector<string> alertes; inline ulong ticket = 1; inline bool test = false, connecte = true; inline std::vector<Deal> histoire; inline std::vector<Deal> choix; inline datetime bougie = 1000; inline int minStops = 0;
   inline std::vector<std::pair<string, int>> handles; inline string dernierRetour;
   inline std::function<int(const string &, const string &, const string &, string &)> web;
   inline string enc(string s) { return s; }
@@ -48,8 +49,12 @@ inline int CopyClose(string s, int p, int d, int n, Tab<double> &r) { return Cop
 inline int CopyHigh(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].h30, d, n, r); } inline int CopyLow(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].l30, d, n, r); }
 inline datetime TimeGMT() { return M::maintenant; } inline datetime TimeLocal() { return M::maintenant; } inline datetime TimeTradeServer() { return M::maintenant + M::decalage; }
 inline void TimeToStruct(datetime t, MqlDateTime &x) { x.hour = t / 3600 % 24; }
-inline long long AccountInfoInteger(int k) { return k == ACCOUNT_TRADE_MODE ? (M::reel ? 2 : 0) : k == ACCOUNT_MARGIN_MODE ? (M::hedge ? 2 : 0) : 1; } inline double AccountInfoDouble(int) { return M::solde; } inline string AccountInfoString(int) { return "USD"; }
-inline bool TerminalInfoInteger(int k) { return k == TERMINAL_CONNECTED || M::algo; } inline bool MQLInfoInteger(int) { return M::algo; }
+inline long long AccountInfoInteger(int k) { return k == ACCOUNT_TRADE_MODE ? (M::reel ? 2 : 0) : k == ACCOUNT_LOGIN ? 12345 : k == ACCOUNT_MARGIN_MODE ? (M::hedge ? 2 : 0) : 1; } inline double AccountInfoDouble(int) { return M::solde; } inline string AccountInfoString(int) { return "USD"; }
+inline bool TerminalInfoInteger(int k) { return k == TERMINAL_CONNECTED ? M::connecte : M::algo; } inline int MQLInfoInteger(int k) { return k == MQL_TESTER ? M::test : M::algo; }
+inline datetime TimeCurrent() { return M::maintenant + M::decalage; } inline datetime iTime(string, int, int) { return M::bougie; } inline double MathMax(double a, double b) { return std::max(a, b); }
+inline int StringGetCharacter(string s, int i) { return s[i]; } inline long long StringToInteger(string s) { return atoll(s.c_str()); }
+inline bool HistorySelectByPosition(ulong p) { M::choix.clear(); for (auto &d : M::histoire) if (d.pos == p) M::choix.push_back(d); return true; } inline int HistoryDealsTotal() { return M::choix.size(); } inline ulong HistoryDealGetTicket(int i) { return 900000 + i; }
+inline double HistoryDealGetDouble(ulong d, int k) { Deal &x = M::choix[d - 900000]; return k == DEAL_PROFIT ? x.profit : k == DEAL_COMMISSION ? x.frais : k == DEAL_VOLUME ? x.vol : 0; }
 inline bool SymbolSelect(string s, bool) { return M::symboles.count(s); } inline bool SymbolInfoTick(string s, MqlTick &k) { if (!M::symboles.count(s)) return false; Symb &x = M::symboles[s]; k = {x.bid, x.ask, TimeTradeServer()}; return true; }
 inline string SymbolInfoString(string s, int k) { return k == SYMBOL_CURRENCY_BASE ? M::symboles[s].base : M::symboles[s].profit; }
 inline long long SymbolInfoInteger(string s, int k) { return k == SYMBOL_DIGITS ? M::symboles[s].d : k == SYMBOL_TRADE_STOPS_LEVEL ? M::minStops : 4; }
@@ -59,13 +64,13 @@ inline bool CalendarEventById(ulong i, MqlCalendarEvent &e) { e = {M::annonces[i
 inline int PositionsTotal() { return M::positions.size(); } inline string PositionGetSymbol(int i) { return M::positions[i].s; } inline int choisie = -1;
 inline bool PositionSelectByTicket(ulong t) { for (size_t i = 0; i < M::positions.size(); i++) if (M::positions[i].t == t) { choisie = i; return true; } return false; }
 inline string PositionGetString(int) { return M::positions[choisie].s; } inline long long PositionGetInteger(int) { return M::positions[choisie].type; } inline double PositionGetDouble(int) { return M::positions[choisie].sl; }
-inline bool HistoryDealSelect(ulong d) { return M::deals.count(d); } inline long long HistoryDealGetInteger(ulong d, int k) { return M::deals[d][k]; }
+inline bool HistoryDealSelect(ulong d) { return M::deals.count(d); } inline long long HistoryDealGetInteger(ulong d, int k) { if (d >= 900000) { Deal &x = M::choix[d - 900000]; return k == DEAL_ENTRY ? x.entree : x.t; } return M::deals[d][k]; }
 inline bool OrderCalcProfit(ENUM_ORDER_TYPE t, string s, double l, double a, double b, double &p) { p = (t == ORDER_TYPE_BUY ? b - a : a - b) * M::symboles[s].contrat * l; return true; }
 inline bool OrderCalcMargin(ENUM_ORDER_TYPE, string s, double l, double p, double &m) { m = l * p * M::symboles[s].contrat / 500; return true; }
 struct CTrade { uint code = 0; double vol = 0, px = 0; void SetExpertMagicNumber(ulong) {} void SetDeviationInPoints(ulong) {} bool SetTypeFillingBySymbol(string) { return true; }
-  bool PositionOpen(string s, ENUM_ORDER_TYPE t, double l, double p, double sl, double tp, string) { if (M::refus) { code = 10019; return false; } M::positions.push_back({M::ticket++, s, t, l, sl, tp}); code = TRADE_RETCODE_DONE; vol = l; px = p; return true; }
+  bool PositionOpen(string s, ENUM_ORDER_TYPE t, double l, double p, double sl, double tp, string) { if (M::refus) { code = 10019; return false; } M::positions.push_back({M::ticket, s, t, l, sl, tp}); M::histoire.push_back({M::ticket, 0, 0, -.5, l, TimeTradeServer()}); M::ticket++; code = TRADE_RETCODE_DONE; vol = l; px = p; return true; }
   bool PositionClose(ulong t) { for (size_t i = 0; i < M::positions.size(); i++) if (M::positions[i].t == t) { M::positions.erase(M::positions.begin() + i); return true; } return false; }
-  uint ResultRetcode() { return code; } double ResultVolume() { return vol; } double ResultPrice() { return px; } string ResultRetcodeDescription() { return "refus simule"; } };
+  uint ResultRetcode() { return code; } ulong ResultOrder() { return M::ticket - 1; } ulong ResultDeal() { return 0; } double ResultVolume() { return vol; } double ResultPrice() { return px; } string ResultRetcodeDescription() { return "refus simule"; } };
 inline double MathFloor(double x) { return std::floor(x); } inline double MathCeil(double x) { return std::ceil(x); } inline double MathMin(double a, double b) { return std::min(a, b); } inline double NormalizeDouble(double x, int d) { double p = std::pow(10, d); return std::round(x * p) / p; }
 inline string DoubleToString(double x, int d) { char b[64]; snprintf(b, 64, "%.*f", d, x); return b; } inline string IntegerToString(long long x) { return std::to_string(x); } inline double StringToDouble(string s) { return atof(s.c_str()); }
 inline int StringLen(string s) { return s.size(); } inline string StringSubstr(string s, int a, int n) { return s.substr(a, n); }

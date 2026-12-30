@@ -73,6 +73,20 @@ with sync_playwright() as p:
             with g.expect_download() as f: g.click('#z-ok')
             z = zipfile.ZipFile(io.BytesIO(Path(f.value.path()).read_bytes())); assert z.testzip() is None; n = z.namelist(); j = json.loads(z.read('donnees.json')); assert len(j['trades']) == 11 and len(j['mouvements']) == 2 and sum(x.startswith('photos/') for x in n) == 13 and len(set(n)) == len(n) and b'Trop de risque' in z.read('trades.csv') and all(x in n for t in j['trades'] for x in t['fichiers'].values()), n
             Image.open(io.BytesIO(z.read([x for x in n if x.endswith('_sortie.webp')][0]))).load(); assert '11 trades, 13 photos' in g.inner_text('#z-msg')
+            # Photo de sortie ajoutée après la clôture, une seule fois
+            photo_sortie = lambda: g.locator('[data-ph="photo2"]').count(); g.click('#t-histo'); n0 = photo_sortie(); assert n0 > 0 and g.locator('[data-ed]').count() == 0
+            with g.expect_file_chooser() as fc: g.locator('[data-ph="photo2"]').first.click()
+            fc.value.set_files(str(SORTIE / 'sortie.jpg')); attendre(g, f"document.querySelectorAll('[data-ph=\"photo2\"]').length==={n0 - 1}"); assert etat()['photos'] == 14; large(g, 'historique')
+            # Restauration : rien en double, puis tout revient dans un journal vidé
+            zf = SORTIE / f'{nom}.zip'; zf.write_bytes(Path(f.value.path()).read_bytes()); g.click('#t-regl'); (SORTIE / 'faux.zip').write_bytes(b'x' * 100)
+            g.set_input_files('#v-zip', str(SORTIE / 'faux.zip')); attendre(g, "document.getElementById('v-msg').textContent.includes('pas une sauvegarde')"); g.set_input_files('#v-zip', str(zf)); attendre(g, "document.getElementById('v-msg').textContent.startsWith('0 trade à restaurer, 11 déjà')")
+            avant = {t['pnl']: t for t in etat()['trades']}; etat('?vider=1'); g.reload(); attendre(g, "k1.textContent==='0'"); g.click('#t-regl')
+            dz = SORTIE / f'{nom}-refait.zip' # refait par l'ordinateur : compressé, dans un dossier
+            with zipfile.ZipFile(zf) as a, zipfile.ZipFile(dz, 'w', zipfile.ZIP_DEFLATED) as b2: [b2.writestr('sauvegarde/' + x, a.read(x)) for x in a.namelist()]
+            g.set_input_files('#v-zip', str(dz)); attendre(g, "document.getElementById('v-msg').textContent.startsWith('11 trades à restaurer')"); g.check('#v-regl'); large(g, 'restauration'); g.click('#v-ok'); attendre(g, "document.getElementById('v-msg').textContent.includes('Terminé : 11 trades')"); attendre(g, "k1.textContent==='11'")
+            e = etat(); assert e['photos'] == 13 and {t['pnl'] for t in e['trades']} == set(avant) and sum(bool(t['photo2']) for t in e['trades']) == 2 and any(t['erreurs'] == ['Trop de risque'] for t in e['trades']); g.click('#t-histo'); attendre(g, "document.querySelector('#list img').naturalWidth>0")
+            g.click('#t-bilan'); b = N(g.inner_text('#bil')); assert 'Jour d’entrée' in b and '9 h à 10 h' in b; large(g, 'bilan'); g.locator('.mom').first.scroll_into_view_if_needed(); g.screenshot(path=str(SORTIE / f'n-{nom}-moments.png'))
+            g.click('#t-regl'); attendre(g, "!document.getElementById('p-ok').hidden"); assert g.is_hidden('#p-non')
             g.click('#t-bilan'); g.click('#mv summary') if g.locator('#mv[open]').count() == 0 else None; g.click('[data-mv]'); g.click('[data-mv]'); attendre(g, "document.querySelectorAll('[data-mv]').length===1")
         finally: s.terminate(); s.wait()
     nav.close()

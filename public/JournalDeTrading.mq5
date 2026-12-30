@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.10"
+#property version   "1.20"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -24,6 +24,8 @@ input int    BougiesResserrees=5;         // Bougies resserrees avant la cassure
 input double SeuilResserrement=25;        // Resserre : parmi les x % les plus faibles
 input int    BougiesComparees=100;        // ... des y dernieres bougies
 input int    PeriodeATR=14;               // Volatilite : periode ATR
+input int    TestDecalage=2;              // Test sur le passe : avance du serveur sur GMT (heures)
+input int    TestStop=1;                  // Test : stop 1 = extreme depuis le resserrement, 2 = bande du milieu
 
 #define MAGIQUE 34300714
 // Ordre des verifications : tendance, cassure, resserrement, RSI, horaires, annonces, volatilite, marche ouvert, pas de position
@@ -45,6 +47,9 @@ datetime annoncesVues=0;
 string annonces="null";    // annonces importantes envoyees a l'application
 ulong aControler[];         // positions manuelles a controler par le gardien
 
+datetime derniere[];        // test : derniere bougie M30 traitee
+ulong suivis[];             // positions que le journal veut voir cloturees
+
 //+------------------------------------------------------------------+
 int OnInit()
   {
@@ -54,8 +59,10 @@ int OnInit()
    ArrayResize(hBandesM30,n);
    ArrayResize(hRsiM30,n);
    ArrayResize(hAtr,n);
+   ArrayResize(derniere,n);
    for(int i=0; i<n; i++)
      {
+      derniere[i]=0;
       StringTrimLeft(noms[i]);
       StringTrimRight(noms[i]);
       if(!SymbolSelect(noms[i],true))
@@ -84,16 +91,73 @@ void OnDeinit(const int reason)
 
 void OnTick()
   {
+   if(EnTest())
+      Tester();
   }
 
 void OnTimer()
   {
+   if(EnTest())
+      return;
    Garder();
    // Hors des horaires du plan, un echange toutes les 20 secondes suffit
    if(!DansHoraires() && resultats=="" && TimeLocal()-dernierEchange<20)
       return;
    Echanger();
    Afficher();
+  }
+
+//+------------------------------------------------------------------+
+//| Test du plan sur le passe (testeur de strategie de MT5)          |
+//+------------------------------------------------------------------+
+bool EnTest()
+  {
+   return(MQLInfoInteger(MQL_TESTER)!=0);
+  }
+
+// Le testeur ne connait pas l'heure GMT : on la deduit de l'heure du serveur
+datetime HeureGmt()
+  {
+   return(EnTest() ? TimeCurrent()-TestDecalage*3600 : TimeGMT());
+  }
+
+// A chaque nouvelle bougie M30, prend le trade si le plan est respecte.
+// Les annonces economiques ne sont pas disponibles dans le testeur : cette regle est ignoree.
+void Tester()
+  {
+   for(int i=0; i<ArraySize(noms); i++)
+     {
+      datetime t=iTime(noms[i],PERIOD_M30,0);
+      if(t==0 || t==derniere[i] || !MarcheOuvert(noms[i]))
+         continue;
+      derniere[i]=t;
+      for(int k=0; k<2; k++)
+        {
+         bool achat=(k==0);
+         if(Verifier(i,achat)!=ToutBon())
+            continue;
+         double stop=StopTest(i,achat);
+         if(stop>0)
+            Executer("test",noms[i],achat,stop);
+         resultats="";
+        }
+     }
+  }
+
+// Stop du test. Votre plan ne dit pas ou le placer : c'est une hypothese a choisir.
+double StopTest(int i,bool achat)
+  {
+   double r[];
+   if(TestStop==2)
+      return(Lire(hBandesM30[i],0,1,r) ? r[0] : 0);
+   int n=BougiesResserrees+1;
+   int lus=achat ? CopyLow(noms[i],PERIOD_M30,1,n,r) : CopyHigh(noms[i],PERIOD_M30,1,n,r);
+   if(lus!=n)
+      return(0);
+   double x=r[0];
+   for(int j=1; j<n; j++)
+      x=achat ? MathMin(x,r[j]) : MathMax(x,r[j]);
+   return(x);
   }
 
 //+------------------------------------------------------------------+
@@ -111,6 +175,8 @@ string Blocage()
       return("Indiquez RisquePourcent dans MT5 (10 au plus)");
    if(GainMinimum<1)
       return("GainMinimum doit valoir au moins 1");
+   if(EnTest())
+      return("");
    if(CompteReel() && !AutoriserCompteReel)
       return("Compte reel non autorise dans MT5");
    if(!TerminalInfoInteger(TERMINAL_CONNECTED))
@@ -125,7 +191,7 @@ string Blocage()
 bool DansHoraires()
   {
    MqlDateTime t;
-   TimeToStruct(TimeGMT(),t);
+   TimeToStruct(HeureGmt(),t);
    return(t.hour>=HeureDebut && t.hour<HeureFin);
   }
 
@@ -141,6 +207,8 @@ bool Lire(int handle,int tampon,int n,double &r[])
 // Vrai seulement si le calendrier repond et ne contient aucune annonce importante proche
 bool SansAnnonce(string symbole)
   {
+   if(EnTest())
+      return(true);
    MqlCalendarValue v[];
    datetime t=TimeTradeServer();
    // Un calendrier vide sur deux semaines est un calendrier en panne
@@ -262,6 +330,57 @@ string Propre(string t)
    return(t);
   }
 
+// Avance du courtier sur GMT en secondes, arrondie au quart d'heure
+long Decalage()
+  {
+   return((long)MathFloor(((double)(TimeTradeServer()-TimeGMT()))/900.0+0.5)*900);
+  }
+
+// Empreinte du compte MT5 : le site distingue deux comptes sans connaitre leur numero
+string Courtier()
+  {
+   string s=IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))+"/"+AccountInfoString(ACCOUNT_SERVER);
+   uint h=5381;
+   for(int i=0; i<StringLen(s); i++)
+      h=h*33+(uint)StringGetCharacter(s,i);
+   return(IntegerToString((long)h));
+  }
+
+// Positions suivies qui sont maintenant fermees, avec leur vrai resultat (frais compris)
+string Fermetures()
+  {
+   string s="";
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED))
+      return(s);
+   for(int i=0; i<ArraySize(suivis); i++)
+     {
+      if(PositionSelectByTicket(suivis[i]) || !HistorySelectByPosition(suivis[i]))
+         continue;
+      double entre=0;
+      double sorti=0;
+      double gain=0;
+      long fin=0;
+      for(int j=0; j<HistoryDealsTotal(); j++)
+        {
+         ulong d=HistoryDealGetTicket(j);
+         gain+=HistoryDealGetDouble(d,DEAL_PROFIT)+HistoryDealGetDouble(d,DEAL_SWAP)+HistoryDealGetDouble(d,DEAL_COMMISSION)+HistoryDealGetDouble(d,DEAL_FEE);
+         if(HistoryDealGetInteger(d,DEAL_ENTRY)==DEAL_ENTRY_IN)
+            entre+=HistoryDealGetDouble(d,DEAL_VOLUME);
+         else
+           {
+            sorti+=HistoryDealGetDouble(d,DEAL_VOLUME);
+            fin=HistoryDealGetInteger(d,DEAL_TIME);
+           }
+        }
+      if(entre<=0 || sorti<entre-0.000001)
+         continue;
+      if(s!="")
+         s+=",";
+      s+="{\"t\":\""+IntegerToString((long)suivis[i])+"\",\"g\":"+DoubleToString(gain,2)+",\"f\":"+IntegerToString(fin-Decalage())+"}";
+     }
+   return(s);
+  }
+
 // Annonces importantes d'hier soir a demain, en heure GMT. "null" si le calendrier ne repond pas.
 string Annonces()
   {
@@ -270,8 +389,7 @@ string Annonces()
    annoncesVues=TimeLocal();
    annonces="null";
    datetime t=TimeTradeServer();
-   // Decalage du courtier avec GMT, arrondi au quart d'heure
-   long decalage=(long)MathFloor(((double)(t-TimeGMT()))/900.0+0.5)*900;
+   long decalage=Decalage();
    string monnaies[];
    StringSplit("USD,EUR,GBP,CHF",',',monnaies);
    string s="";
@@ -316,7 +434,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\"}";
      }
-   string debut="{\"reel\":";
+   string debut="{\"v\":2,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -349,9 +467,21 @@ void Echanger()
    resultats="";
    message="Relie a l'application";
    string reponse=CharArrayToString(recu,0,WHOLE_ARRAY,CP_UTF8);
+   string lignes[];
    string champs[];
+   ArrayResize(suivis,0);
+   // SUIVRE|position,position
+   int nb=StringSplit(reponse,'\n',lignes);
+   if(nb>1 && StringSplit(lignes[1],'|',champs)==2 && champs[0]=="SUIVRE")
+     {
+      string t[];
+      int m=StringSplit(champs[1],',',t);
+      ArrayResize(suivis,m);
+      for(int i=0; i<m; i++)
+         suivis[i]=(ulong)StringToInteger(t[i]);
+     }
    // ORDRE|id|symbole|achat ou vente|stop
-   if(StringSplit(reponse,'|',champs)>=5 && champs[0]=="ORDRE")
+   if(nb>0 && StringSplit(lignes[0],'|',champs)>=5 && champs[0]=="ORDRE")
      {
       Executer(champs[1],champs[2],champs[3]=="achat",StringToDouble(champs[4]));
       dernierEchange=0; // renvoie le compte rendu au prochain passage
@@ -359,17 +489,17 @@ void Echanger()
   }
 
 
-void Rendre(string id,bool ok,string texte,double lots,double prix,double stop,double objectif,int d)
+void Rendre(string id,bool ok,string texte,double lots,double prix,double stop,double objectif,int d,ulong position)
   {
    if(resultats!="")
       resultats+=",";
-   resultats+="{\"id\":\""+Propre(id)+"\",\"ok\":"+(ok ? "true" : "false")+",\"m\":\""+Propre(texte)+"\",\"lots\":"+DoubleToString(lots,2)+",\"prix\":"+DoubleToString(prix,d)+",\"stop\":"+DoubleToString(stop,d)+",\"objectif\":"+DoubleToString(objectif,d)+"}";
+   resultats+="{\"id\":\""+Propre(id)+"\",\"ok\":"+(ok ? "true" : "false")+",\"m\":\""+Propre(texte)+"\",\"lots\":"+DoubleToString(lots,2)+",\"prix\":"+DoubleToString(prix,d)+",\"stop\":"+DoubleToString(stop,d)+",\"objectif\":"+DoubleToString(objectif,d)+",\"ticket\":\""+IntegerToString((long)position)+"\"}";
    Print("Journal : ",texte);
   }
 
 void Refuser(string id,string texte)
   {
-   Rendre(id,false,texte,0,0,0,0,2);
+   Rendre(id,false,texte,0,0,0,0,2,0);
   }
 
 //+------------------------------------------------------------------+
@@ -451,7 +581,12 @@ void Executer(string id,string symbole,bool achat,double stop)
    bool ok=trade.PositionOpen(symbole,type,lots,prix,stop,objectif,"Journal de trading");
    uint code=trade.ResultRetcode();
    if(ok && (code==TRADE_RETCODE_DONE || code==TRADE_RETCODE_DONE_PARTIAL || code==TRADE_RETCODE_PLACED))
-      Rendre(id,true,"Trade ouvert",trade.ResultVolume(),trade.ResultPrice()>0 ? trade.ResultPrice() : prix,stop,objectif,d);
+     {
+      ulong position=trade.ResultOrder();
+      if(HistoryDealSelect(trade.ResultDeal()))
+         position=(ulong)HistoryDealGetInteger(trade.ResultDeal(),DEAL_POSITION_ID);
+      Rendre(id,true,"Trade ouvert",trade.ResultVolume(),trade.ResultPrice()>0 ? trade.ResultPrice() : prix,stop,objectif,d,position);
+     }
    else
       if(code==TRADE_RETCODE_TIMEOUT || code==TRADE_RETCODE_CONNECTION)
          Refuser(id,"Reponse du courtier incertaine : verifiez vos positions dans MT5");

@@ -1,11 +1,14 @@
 // Liaison avec MetaTrader 5. Le programme public/JournalDeTrading.mq5 interroge ce serveur, vérifie le plan et passe les ordres.
 // Le serveur ne connaît ni le compte de courtage ni son mot de passe.
 import { createHash, randomBytes } from 'node:crypto';
+import { notifier } from './notifications.js';
 const hache = s => createHash('sha256').update('mt5.' + s).digest('hex');
 export const TABLES = [
   'create table if not exists mt5 (compte text primary key, jeton text not null unique, etat text, vu integer not null default 0)',
   // statut : attente, envoye, execute, refuse, expire
   'create table if not exists ordres (id text primary key, compte text not null, doc text not null, statut text not null, cree integer not null, reponse text)',
+  // Positions ouvertes par l'application, à clôturer dans le journal. courtier : empreinte du compte MT5
+  'create table if not exists suivis (compte text not null, courtier text not null, ticket text not null, trade text not null, primary key (compte, courtier, ticket))',
   'create index if not exists ordres_compte on ordres (compte, cree)',
 ];
 const REGLES = 9, VALIDE = 15_000, texte = (v, n) => String(v ?? '').replace(/[\u0000-\u001f|]/g, ' ').slice(0, n), nombre = v => Number.isFinite(v) ? v : 0;
@@ -20,9 +23,9 @@ export async function lier(B, compte) {
 export const delier = (B, compte) => B.batch([B.prepare('delete from mt5 where compte = ?').bind(compte), B.prepare("update ordres set statut = 'expire' where compte = ? and statut = 'attente'").bind(compte)]);
 
 // Appelé par le programme MT5, toutes les 3 secondes pendant les horaires du plan
-export async function echanger(req, B) {
+export async function echanger(req, B, fond) {
   const reponse = (t, s = 200) => new Response(t, { status: s, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
-  const jeton = (req.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{48})$/)?.[1], l = jeton && await B.prepare('select compte from mt5 where jeton = ?').bind(hache(jeton)).first();
+  const jeton = (req.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{48})$/)?.[1], l = jeton && await B.prepare('select compte, etat from mt5 where jeton = ?').bind(hache(jeton)).first();
   if (!l) return reponse('REFUS', 401);
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
@@ -31,12 +34,43 @@ export async function echanger(req, B) {
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
-  for (const r of (Array.isArray(x.resultats) ? x.resultats : []).slice(0, 10))
+  // Le plan vient d'être respecté sur un marché : une notification par bougie de 30 minutes
+  const avant = l.etat ? JSON.parse(l.etat).symboles : [], plein = '1'.repeat(REGLES);
+  for (const s of etat.symboles) for (const [k, nom] of [['a', 'achat'], ['v', 'vente']]) if (s[k] === plein && avant.find(y => y.s === s.s)?.[k] !== plein)
+    fond(notifier(B, l.compte, `plan:${s.n}:${k}:${Math.floor(t / 18e5)}`, `Plan respecté : ${s.n}, ${nom}`, 'Ouvrez Trader et vérifiez vos conditions avant d’entrer.'));
+  const courtier = texte(x.c, 20);
+  for (const r of (Array.isArray(x.resultats) ? x.resultats : []).slice(0, 10)) {
+    if (r.ok === true) await inscrire(B, l.compte, r, etat, courtier);
     await B.prepare("update ordres set statut = ?, reponse = ? where id = ? and compte = ? and statut = 'envoye'").bind(r.ok === true ? 'execute' : 'refuse', JSON.stringify({ m: texte(r.m, 200), lots: nombre(r.lots), prix: nombre(r.prix), stop: nombre(r.stop), objectif: nombre(r.objectif) }), texte(r.id, 40), l.compte).run();
+  }
+  for (const f of (Array.isArray(x.fermetures) ? x.fermetures : []).slice(0, 20)) await cloturer(B, l.compte, courtier, f, etat, fond);
   // Un ordre n'est remis qu'une seule fois, et seulement s'il est tout récent
   const o = await B.prepare("update ordres set statut = 'envoye' where id = (select id from ordres where compte = ?1 and statut = 'attente' and cree > ?2 order by cree limit 1) returning id, doc").bind(l.compte, t - VALIDE).first();
-  if (!o) return reponse('OK');
-  const d = JSON.parse(o.doc); return reponse(['ORDRE', o.id, d.symbole, d.sens, d.stop].join('|'));
+  const lignes = ['OK']; if (o) { const d = JSON.parse(o.doc); lignes[0] = ['ORDRE', o.id, d.symbole, d.sens, d.stop].join('|') }
+  if (x.v >= 2) { const s = (await B.prepare('select ticket from suivis where compte = ? and courtier = ? limit 50').bind(l.compte, courtier).all()).results; if (s.length) lignes.push('SUIVRE|' + s.map(y => y.ticket).join(',')) }
+  return reponse(lignes.join('\n'));
+}
+// Le trade ouvert entre dans le journal, puis se clôture avec le vrai résultat du courtier
+async function inscrire(B, compte, r, etat, courtier) {
+  const o = await B.prepare("select id, doc from ordres where id = ? and compte = ? and statut = 'envoye'").bind(texte(r.id, 40), compte).first(), j = o && JSON.parse(o.doc).journal; if (!j) return;
+  const { tz, ...doc } = j, ticket = /^[1-9]\d{0,19}$/.test(r.ticket || '') ? r.ticket : null;
+  doc.mt5 = { demo: !etat.reel, ticket, tz, monnaie: etat.monnaie, lots: nombre(r.lots), prix: nombre(r.prix), stop: nombre(r.stop), objectif: nombre(r.objectif) };
+  await B.batch([
+    B.prepare('insert into journal (compte, id, date, doc) values (?, ?, ?, ?) on conflict (compte, id) do nothing').bind(compte, o.id, doc.date, JSON.stringify(doc)),
+    ...(ticket ? [B.prepare('insert into suivis (compte, courtier, ticket, trade) values (?, ?, ?, ?) on conflict do nothing').bind(compte, courtier, ticket, o.id)] : []),
+  ]);
+}
+async function cloturer(B, compte, courtier, f, etat, fond) {
+  const s = await B.prepare('select ticket, trade from suivis where compte = ? and courtier = ? and ticket = ?').bind(compte, courtier, texte(f.t, 20)).first(); if (!s || !Number.isFinite(f.g) || !(f.f > 1e9 && f.f < 1e10)) return;
+  const l = await B.prepare('select doc from journal where compte = ? and id = ?').bind(compte, s.trade).first(), d = l && JSON.parse(l.doc);
+  if (d?.resu === 'ouvert') {
+    const pnl = Math.round(f.g * 100) / 100, fin = new Date(f.f * 1000 + (d.mt5?.tz || 0) * 6e4).toISOString().slice(0, 16);
+    d.resu = pnl > 0 ? 'gagne' : pnl < 0 ? 'perdu' : 'neutre'; d.pnl = pnl; d.fin = fin < d.date ? d.date : fin; d.mt5 = { ...d.mt5, auto: true };
+    // Modifié entre-temps : MT5 redonne la clôture au prochain passage
+    if (!await B.prepare('update journal set doc = ? where compte = ? and id = ? and doc = ? returning id').bind(JSON.stringify(d), compte, s.trade, l.doc).first()) return;
+    fond(notifier(B, compte, 'fin:' + s.trade, `Trade clôturé : ${d.actif}`, `${pnl > 0 ? 'Réussi, +' : pnl < 0 ? 'Perdant, −' : 'Neutre, '}${Math.abs(pnl).toLocaleString('fr-FR')} ${etat.monnaie}${etat.reel ? '' : ' (démo)'}`));
+  }
+  await B.prepare('delete from suivis where compte = ? and courtier = ? and ticket = ?').bind(compte, courtier, s.ticket).run();
 }
 
 // Calendrier de MT5, pour les comptes sans clé Finance Calendar
@@ -48,12 +82,13 @@ export async function calendrier(B, compte) {
 const frais = (l, e) => l.vu > Date.now() - (e.pas === 3 ? 12_000 : 45_000);
 export async function vue(B, compte) {
   const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(); if (!l) return { lie: false };
-  const e = l.etat ? JSON.parse(l.etat) : null, o = await B.prepare('select id, doc, statut, cree, reponse from ordres where compte = ? and cree > ? order by cree desc limit 1').bind(compte, Date.now() - 6e5).first();
+  const e = l.etat ? JSON.parse(l.etat) : null, o = await B.prepare('select id, doc, statut, cree, reponse from ordres where compte = ? and cree > ? order by cree desc limit 1').bind(compte, Date.now() - 6e5).first(), n = (await B.prepare('select count(*) as n from suivis where compte = ?').bind(compte).first()).n;
   const statut = o && (o.statut === 'attente' && o.cree < Date.now() - VALIDE ? 'expire' : o.statut === 'envoye' && o.cree < Date.now() - 60_000 ? 'inconnu' : o.statut);
   if (e) delete e.annonces;
-  return { lie: true, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
+  return { lie: true, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
 }
-export async function commander(B, compte, x, Erreur) {
+// journal : trade déjà vérifié, à inscrire si l'ordre passe
+export async function commander(B, compte, x, journal, Erreur) {
   const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null;
   if (!e || !frais(l, e)) throw new Erreur('mt5_absent', 409);
   if (e.blocage) throw new Erreur('mt5_bloque', 409);
@@ -63,6 +98,6 @@ export async function commander(B, compte, x, Erreur) {
   if (x.sens === 'achat' ? x.stop >= s.bid : x.stop <= s.ask) throw new Erreur('mt5_stop', 400);
   // Un seul ordre à la fois : le contrôle et l'ajout se font en une seule requête
   const t = Date.now(), r = await B.prepare("insert into ordres (id, compte, doc, statut, cree) select ?1, ?2, ?3, 'attente', ?4 where not exists (select 1 from ordres where compte = ?2 and ((statut = 'attente' and cree > ?5) or (statut = 'envoye' and cree > ?6))) on conflict (id) do nothing returning id")
-    .bind(x.id, compte, JSON.stringify({ symbole: s.s, devise: s.n, sens: x.sens, stop: x.stop.toFixed(s.d) }), t, t - VALIDE, t - 60_000).first();
+    .bind(x.id, compte, JSON.stringify({ symbole: s.s, devise: s.n, sens: x.sens, stop: x.stop.toFixed(s.d), journal: journal(s.n) }), t, t - VALIDE, t - 60_000).first();
   if (!r) throw new Erreur('mt5_occupe', 409);
 }

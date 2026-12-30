@@ -37,6 +37,27 @@ window.creerZip = () => {
   };
 };
 
+// Relit un zip : ceux de l'application, ou refaits par le Mac ou Windows
+window.lireZip = async f => {
+  const vue = async (a, n) => new DataView(await f.slice(a, a + n).arrayBuffer()), debut = Math.max(0, f.size - 65557), q = await vue(debut, 65557); let i = q.byteLength - 22;
+  while (i >= 0 && q.getUint32(i, true) !== 0x06054b50) i--; if (i < 0) throw { code: 'zip' };
+  const n = q.getUint16(i + 10, true), d = await vue(q.getUint32(i + 16, true), q.getUint32(i + 12, true)), noms = new Map(); let p = 0;
+  for (let k = 0; k < n; k++) {
+    if (p + 46 > d.byteLength || d.getUint32(p, true) !== 0x02014b50) throw { code: 'zip' };
+    const l = d.getUint16(p + 28, true), nom = new TextDecoder().decode(new Uint8Array(d.buffer, p + 46, l));
+    noms.set(nom, { methode: d.getUint16(p + 10, true), taille: d.getUint32(p + 20, true), reel: d.getUint32(p + 24, true), pos: d.getUint32(p + 42, true) });
+    p += 46 + l + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+  }
+  // Un zip refait à la main met souvent tout dans un dossier
+  const racine = [...noms.keys()].filter(x => /(^|\/)donnees\.json$/.test(x) && !x.startsWith('__MACOSX')).sort((a, b) => a.length - b.length)[0]; if (racine === undefined) throw { code: 'zip' };
+  const base = racine.slice(0, -'donnees.json'.length);
+  return async (nom, max) => {
+    const e = noms.get(base + nom); if (!e) return null; if (e.reel > max || ![0, 8].includes(e.methode)) throw { code: 'zip' };
+    const t = await vue(e.pos, 30), a = e.pos + 30 + t.getUint16(26, true) + t.getUint16(28, true), b = f.slice(a, a + e.taille);
+    return e.methode ? new Response(b.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : b;
+  };
+};
+
 // Petit PDF A4 : textes, traits et aplats. Coordonnées en points depuis le haut à gauche.
 window.creerPdf = titre => {
   const L = '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ').map(Number);

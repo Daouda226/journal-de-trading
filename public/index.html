@@ -176,6 +176,9 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 .cles{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,30%),1fr));gap:12px;margin-top:12px}.cles div{border:1px solid var(--line);border-radius:8px;padding:14px}.cles b{display:block;font-size:22px;line-height:1.2;font-weight:600}
 #cap details{grid-column:1/-1}#cap summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}#cap #fMv{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:end}
 #cap .gp b{display:inline;font-size:17px}#cap summary::before{content:'▸';margin-right:8px}#cap [open] summary::before{content:'▾'}
+#v-reglL[hidden]{display:none!important}#cpl{width:min(560px,calc(100vw - 24px));border:1px solid var(--line);border-radius:10px;padding:20px;background:var(--bg);color:var(--ink)}#cpl::backdrop{background:#0009}#cplF{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}#cplF [hidden]{display:none}
+.mom>div{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.mom .bar{height:10px}.mom .bar i{display:block;height:100%;border-radius:inherit}.mom .bar i.g{background:light-dark(#08704f,#5dcaa5)}.mom .bar i.p{background:light-dark(#b92a18,#ff8f7a)}.mom small{display:block;color:var(--mute);font-size:13px}
+.demo{display:flex!important;align-items:center;gap:10px;margin-top:14px;font-weight:400!important}.demo input{width:20px;height:20px;min-height:0;margin:0}
 .gp button{min-height:44px;padding:4px 12px}
 .rules{background:var(--soft);border-radius:8px;padding:20px;margin-top:32px}
 .rules div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-block:14px;align-items:end}
@@ -224,12 +227,17 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <div class="rules" id="x-bloc"><h3>MetaTrader 5</h3><p class="mute">Acheter et vendre depuis l’application, seulement quand votre plan est respecté. MT5 doit rester ouvert sur un ordinateur. Votre mot de passe de courtier n’est jamais demandé.</p>
 <ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
 <section class="row" style="padding-block:0"><button class="main" id="x-lier">Créer un code de liaison</button><button id="x-copier" hidden>Copier le code</button><button id="x-delier" hidden>Couper la liaison</button></section><code id="x-code" hidden></code><p class="mute" id="x-msg" role="status" style="margin-top:8px"></p></div>
+<div class="rules" id="p-bloc"><h3>Notifications</h3><p class="mute">Votre téléphone vous prévient quand le plan est respecté, 30 minutes avant une annonce importante, et quand MT5 clôture un trade. L’application peut être fermée.</p>
+<section class="row" style="padding-block:0"><button class="main" id="p-ok">Activer sur cet appareil</button><button id="p-essai" hidden>Envoyer un essai</button><button id="p-non" hidden>Désactiver</button></section><p class="mute" id="p-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Annonces économiques</h3><p class="mute">Les annonces importantes du dollar, de l’euro, de la livre et du franc suisse, avec une alerte 30 minutes avant.</p><p style="margin-top:8px"><b>Avec MetaTrader 5 relié, vous n’avez pas besoin de clé.</b> Son calendrier est utilisé.</p>
 <form id="n-form" style="margin-top:14px"><label class="full" style="max-width:420px">Clé Finance Calendar<input id="n-cle" type="password" autocomplete="new-password" spellcheck="false" placeholder="Collez votre clé"><span class="mute" id="n-etat" style="font-weight:400"></span></label>
 <p class="full mute" id="n-aide">Sans MetaTrader 5, demandez une clé gratuite sur <a href="https://www.financecalendar.com/api/" target="_blank" rel="noopener">Finance Calendar</a> (offre « Free Developer », usage personnel). La réponse peut prendre plusieurs jours.</p>
 <section class="row full" style="padding-block:0;margin:0"><button class="main" id="n-ok" disabled>Enregistrer</button><button type="button" id="n-suppr" hidden>Supprimer la clé</button></section></form><p class="mute" id="n-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Sauvegarde complète</h3><p class="mute">Un fichier zip avec vos trades, vos photos et une page à ouvrir dans un navigateur. Gardez l’application ouverte jusqu’à la fin.</p>
 <section class="row" style="padding-block:0;align-items:end"><label style="width:180px">Période<select id="z-an"></select></label><button id="z-ok">Télécharger</button><button id="z-stop" hidden>Arrêter</button></section><p class="mute" id="z-msg" role="status" style="margin-top:8px"></p></div>
+<div class="rules"><h3>Restaurer une sauvegarde</h3><p class="mute">Remet les trades et les photos d’un fichier zip de sauvegarde. Les trades déjà présents ne sont ni doublés ni modifiés.</p>
+<section class="row" style="padding-block:0"><button id="v-choix">Choisir le fichier zip</button><button class="main" id="v-ok" hidden>Restaurer</button><button id="v-stop" hidden>Arrêter</button></section><input id="v-zip" type="file" accept=".zip,application/zip" hidden>
+<label id="v-reglL" style="display:flex;align-items:center;gap:10px;margin-top:12px;font-weight:400" hidden><input id="v-regl" type="checkbox" style="width:20px;height:20px;min-height:0;margin:0">Remplacer aussi mes règles, mon capital et ma discipline</label><p class="mute" id="v-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules" id="c-moi"><h3>Mon compte</h3><p class="mute">Connecté : <b id="c-nom"></b> · <span id="c-esp"></span></p>
 <p id="c-prov" class="loss" style="margin-top:8px" hidden>Votre mot de passe est provisoire. Changez-le maintenant.</p>
 <form id="c-form" style="margin-top:14px"><input name="username" autocomplete="username" id="c-user" hidden>
@@ -249,9 +257,11 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <section class="row" style="padding-block:0;align-items:end;margin-top:18px"><label style="width:220px">Limite par compte (Mo)<input id="s-lim" type="number" min="10" max="1000000"></label><button id="s-limB">Enregistrer</button></section>
 <p id="s-msg" role="status" style="margin-top:8px"></p></div></section>
 </main>
+<dialog id="cpl"><form id="cplF"><h3 id="cplT"></h3><fieldset class="puces" id="cplE"><legend>Erreurs commises (facultatif)</legend><div></div></fieldset><label>Commentaires<textarea id="cplC" maxlength="5000"></textarea></label><p class="mute">Une seule fois : ensuite, le trade reste verrouillé.</p><div class="row" style="margin:0"><button class="main" id="cplOk">Enregistrer</button><button type="button" id="cplNon">Annuler</button></div><p class="loss" id="cplM" role="status"></p></form></dialog>
+<input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=28"></script>
-<script src="fichiers.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="backend.js?v=29"></script>
+<script src="fichiers.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body></html>

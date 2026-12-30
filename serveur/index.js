@@ -7,6 +7,7 @@ import { analyser, IA } from './analyse.js';
 import * as b2 from './stockage.js';
 import * as mt5 from './mt5.js';
 import * as annonces from './annonces.js';
+import * as notif from './notifications.js';
 import { planAdmin } from './plan.js';
 
 const JOURS = 30, COOKIE = '__Host-session', PHOTO = /^[0-9a-f-]{36}\.(jpg|webp|png)$/, UUID = /^[0-9a-f-]{36}$/;
@@ -26,7 +27,7 @@ const TABLES = [
   'create table if not exists mouvements (compte text not null, id text not null, date text not null, montant real not null, primary key (compte, id))',
   'create table if not exists serveur (cle text primary key, doc text not null)',
   'create table if not exists compteurs (cle text primary key, total integer not null, fin integer not null)',
-  ...mt5.TABLES,
+  ...mt5.TABLES, ...notif.TABLES,
 ];
 const pretes = new WeakMap();
 function preparer(base) {
@@ -170,7 +171,7 @@ async function effacerCompte(env, id) {
   const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
   for (const p of l) await effacerPhoto(env, id, p);
   if (l.length === 12) return false;
-  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
+  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
 
@@ -190,6 +191,8 @@ function trade(t) {
     // fin : date de clôture ; photo2 : photo de sortie ; conditions : liste de contrôle au moment de l'entrée
     fin: t.resu !== 'ouvert' && t.fin || null, photo2: t.resu !== 'ouvert' && t.photo2 || null, erreurs: t.resu === 'ouvert' ? [] : liste(t.erreurs, 15, 40),
     conditions: t.conditions && Number.isInteger(t.conditions.n) && t.conditions.n > 0 ? { n: Math.min(10, t.conditions.n), manque: liste(t.conditions.manque, 10, 80) } : null,
+    // Trade passé par MetaTrader 5, relu d'une sauvegarde. Un trade existant garde ce que le serveur a noté.
+    ...(t.mt5 && typeof t.mt5 === 'object' ? { mt5: { demo: t.mt5.demo === true, auto: t.mt5.auto === true, complete: true, monnaie: texte(t.mt5.monnaie, 8), lots: nombre(t.mt5.lots), prix: nombre(t.mt5.prix), stop: nombre(t.mt5.stop), objectif: nombre(t.mt5.objectif) } } : {}),
   };
 }
 // Réussi ou Perdant : le trade est définitif
@@ -216,10 +219,34 @@ async function vueIA(B, env, moi) {
 }
 const cleValide = v => { const c = String(v ?? '').trim(); if (!/^[\x21-\x7e]{20,300}$/.test(c)) throw new Erreur('cle'); return c };
 
-async function api(req, env, url) {
+// Annonces du compte : clé Finance Calendar, sinon calendrier de MT5
+async function lireAnnonces(env, moi) {
+  const B = env.BASE, v = await B.prepare("select doc from preferences where compte = ? and cle = 'annonces'").bind(moi).first(), d = v ? JSON.parse(v.doc) : null;
+  const cle = d && await dechiffrer(env, d.cle); if (!cle) return await mt5.calendrier(B, moi) || annonces.vue(null);
+  // Un essai par heure au plus, même avec plusieurs onglets
+  if (!annonces.aJour(d) && await compter(B, `annonces:${moi}:` + new Date().toISOString().slice(0, 13), 1, Date.now() + H)) await ecrire(B, moi, 'annonces', await annonces.actualiser(d, cle, Erreur));
+  return annonces.vue(d, '…' + cle.slice(-4));
+}
+// Complète un trade, même clôturé : une photo manquante, ou les erreurs et le commentaire d'un trade clôturé par MT5. Une seule fois.
+async function completer(B, moi, id, x) {
+  const l = await B.prepare('select doc from journal where compte = ? and id = ?').bind(moi, id).first(); if (!l) throw new Erreur('requete', 404);
+  const d = JSON.parse(l.doc);
+  for (const k of ['photo', 'photo2']) if (x[k] !== undefined) {
+    if (d[k] || k === 'photo2' && d.resu === 'ouvert') throw new Erreur('verrouille', 409);
+    if (!PHOTO.test(x[k]) || !await B.prepare('select 1 as ok from photos where compte = ? and id = ?').bind(moi, x[k]).first()) throw new Erreur('image');
+    d[k] = x[k]; if (k === 'photo') d.sig = '';
+  }
+  if (x.erreurs !== undefined || x.com !== undefined) {
+    if (!d.mt5?.auto || d.mt5.complete) throw new Erreur('verrouille', 409);
+    d.erreurs = liste(x.erreurs, 15, 40); if (texte(x.com, 5000).trim()) d.com = texte(x.com, 5000).trim(); d.mt5.complete = true;
+  }
+  if (!await B.prepare('update journal set doc = ? where compte = ? and id = ? and doc = ? returning id').bind(JSON.stringify(d), moi, id, l.doc).first()) throw new Erreur('verrouille', 409);
+}
+
+async function api(req, env, url, fond) {
   const m = req.method, [, , quoi, id, sous] = url.pathname.split('/'), B = env.BASE;
   // Programme MetaTrader 5 : identifié par son code de liaison, sans cookie
-  if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B) }
+  if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B, fond) }
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
   await preparer(B);
@@ -292,9 +319,10 @@ async function api(req, env, url) {
     return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, mouvements: mv.results, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire, octets: oc.o, limite: st.limiteMo * 1e6 } });
   }
   if (quoi === 'trades' && UUID.test(id || '')) {
+    if (m === 'POST' && sous === 'completer') { await completer(B, moi, id, await req.json().catch(() => ({}))); return json({ ok: true }) }
     if (m === 'PUT') {
       const d = trade(await req.json().catch(() => null));
-      if (!await B.prepare(`insert into journal (compte, id, date, doc) values (?1, ?2, ?3, ?4) on conflict (compte, id) do update set date = ?3, doc = ?4 where ${MODIFIABLE} returning id`).bind(moi, id, d.date, JSON.stringify(d)).first()) throw new Erreur('verrouille', 409);
+      if (!await B.prepare(`insert into journal (compte, id, date, doc) values (?1, ?2, ?3, ?4) on conflict (compte, id) do update set date = ?3, doc = case when json_extract(journal.doc, '$.mt5') is null then json_remove(?4, '$.mt5') else json_set(?4, '$.mt5', json(json_extract(journal.doc, '$.mt5'))) end where ${MODIFIABLE} returning id`).bind(moi, id, d.date, JSON.stringify(d)).first()) throw new Erreur('verrouille', 409);
       return json({ ok: true });
     }
     if (m === 'PATCH') { // description du graphique
@@ -349,17 +377,22 @@ async function api(req, env, url) {
   if (quoi === 'mt5') {
     if (m === 'GET') return json(await mt5.vue(B, moi));
     if (m === 'POST' && id === 'lien') return json({ code: await mt5.lier(B, moi) });
-    if (m === 'POST' && id === 'ordre') { await mt5.commander(B, moi, await req.json().catch(() => ({})), Erreur); return json(await mt5.vue(B, moi)) }
+    if (m === 'POST' && id === 'ordre') { 
+      const x = await req.json().catch(() => ({})), j = x.journal && typeof x.journal === 'object' ? x.journal : {};
+      await mt5.commander(B, moi, x, actif => ({ ...trade({ actif, sens: x.sens, ut: j.ut, date: MOMENT.test(j.date) ? j.date : new Date().toISOString().slice(0, 16), resu: 'ouvert', sig: j.sig, avis: j.avis, conditions: j.conditions }), tz: Number.isInteger(j.tz) && Math.abs(j.tz) <= 900 ? j.tz : 0 }), Erreur);
+      return json(await mt5.vue(B, moi));
+    }
     if (m === 'DELETE') { await mt5.delier(B, moi); return json(await mt5.vue(B, moi)) }
   }
+  if (quoi === 'notifications') {
+    if (m === 'GET') return json(await notif.vue(B, moi));
+    const { point } = await req.json().catch(() => ({}));
+    if (m === 'POST' && id === 'essai') return json({ envoyees: await notif.notifier(B, moi, 'essai:' + Math.floor(Date.now() / 1e4), 'Les notifications fonctionnent', 'Vous serez prévenu quand le plan est respecté, avant une annonce et à la clôture d’un trade.') });
+    if (m === 'POST' && !id) { await notif.abonner(B, moi, point, Erreur); return json(await notif.vue(B, moi)) }
+    if (m === 'DELETE') { await notif.desabonner(B, moi, point); return json({ ok: true }) }
+  }
   if (quoi === 'annonces') { // calendrier économique
-    const v = await B.prepare("select doc from preferences where compte = ? and cle = 'annonces'").bind(moi).first(), d = v ? JSON.parse(v.doc) : null;
-    if (m === 'GET') {
-      const cle = d && await dechiffrer(env, d.cle); if (!cle) return json(await mt5.calendrier(B, moi) || annonces.vue(null));
-      // Un essai par heure au plus, même avec plusieurs onglets
-      if (!annonces.aJour(d) && await compter(B, `annonces:${moi}:` + new Date().toISOString().slice(0, 13), 1, Date.now() + H)) await ecrire(B, moi, 'annonces', await annonces.actualiser(d, cle, Erreur));
-      return json(annonces.vue(d, '…' + cle.slice(-4)));
-    }
+    if (m === 'GET') return json(await lireAnnonces(env, moi));
     if (m === 'PUT') {
       const cle = cleValide((await req.json().catch(() => ({}))).cle), n = await annonces.actualiser({ cle: await chiffrer(env, cle) }, cle, Erreur);
       if (n.erreur && n.erreur !== 'annonces_quota') throw new Erreur(n.erreur, 502);
@@ -411,14 +444,17 @@ async function api(req, env, url) {
 }
 
 export default {
-  async fetch(req, env) {
+  async scheduled(_, env) { await preparer(env.BASE); const e = { ...env, CLE: await cleServeur(env) }; await notif.annoncer(env.BASE, c => lireAnnonces(e, c)) },
+  async fetch(req, env, ctx) {
+    // Travail à finir après la réponse (envoi des notifications)
+    const taches = [], fond = p => ctx?.waitUntil ? ctx.waitUntil(p) : taches.push(p);
     const url = new URL(req.url);
     try {
       if (url.pathname === '/.well-known/assetlinks.json') { // lie le site à l'application Android
         const e = (env.EMPREINTE_APK || '').trim();
         return json(e ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'app.journal.trading', sha256_cert_fingerprints: [e] } }] : []);
       }
-      if (url.pathname.startsWith('/api/')) return await api(req, env, url);
+      if (url.pathname.startsWith('/api/')) { const r = await api(req, env, url, fond); await Promise.all(taches); return r }
       return new Response('Introuvable', { status: 404 });
     } catch (e) {
       if (e instanceof Erreur) return json({ erreur: e.code }, e.status);

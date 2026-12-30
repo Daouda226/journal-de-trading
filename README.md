@@ -105,7 +105,7 @@ Cet avis résume des trades passés. Il ne prédit pas le marché et n'est pas u
 
 Sans Internet, l'application affiche la dernière copie des trades. Un nouveau trade et ses photos restent sur l'appareil (IndexedDB), puis partent au retour d'Internet, quand l'application est ouverte. Modifier un trade et comparer demandent une connexion. Effacer les données du navigateur efface aussi les trades pas encore envoyés.
 
-**Réglages > Sauvegarde complète** crée un zip : trades (CSV et JSON), photos et une page `journal.html` à lire sans l'application. L'application ne sait pas encore réimporter ce fichier. L'export CSV de l'Historique copie les trades, sans les photos.
+**Réglages > Sauvegarde complète** crée un zip : trades (CSV et JSON), photos et une page `journal.html` à lire sans l'application. **Restaurer une sauvegarde** remet les trades absents, sans doublon, dans la limite de 100 photos par jour ; relancer le lendemain reprend la suite. L'export CSV de l'Historique copie les trades, sans les photos.
 
 ## Onglets
 
@@ -121,6 +121,8 @@ Les boutons **Acheter** et **Vendre** de l'application envoient une demande au s
 
 - Un ordre n'est remis qu'une fois, dans les 15 secondes. Le risque se règle seulement dans MT5.
 - Une donnée manquante (calendrier, historique, prix) compte comme une règle non respectée.
+- Le trade passé par l'application entre seul dans le journal, puis se clôture avec le résultat du courtier, frais compris, même si MT5 était fermé à ce moment-là. Les trades d'un compte démo sont marqués et ne comptent pas dans le Bilan, sauf case cochée.
+- **Test sur le passé** : dans MT5, **Affichage > Testeur de stratégie**, choisissez `JournalDeTrading`, un graphique M30 et un modèle « chaque tick ». Le programme prend alors les trades conformes au plan, avec un stop automatique (`TestStop`) que le plan ne précise pas. Réglez `TestDecalage` (avance du serveur sur GMT). Les annonces économiques sont ignorées : le testeur n'y a pas accès.
 - `AutoriserCompteReel` et `GardienActif` sont désactivés au départ. Le gardien ferme les trades manuels hors plan, sans toucher à ceux qui étaient déjà ouverts ; il demande un compte de type hedging.
 - `sh tests/mt5.sh` et `python3 tests/mt5.py` testent la logique avec un MetaTrader simulé. Cela ne remplace pas un essai sur compte démo.
 
@@ -130,11 +132,15 @@ Avec MetaTrader 5 relié, aucune clé n'est nécessaire : le programme envoie le
 
 Chaque utilisateur colle sa clé Finance Calendar (offre gratuite « Free Developer », usage personnel) dans **Réglages > Annonces économiques**. Le serveur fait deux demandes par jour et par compte, pour les annonces d'importance haute : États-Unis, zone euro, Allemagne, France, Royaume-Uni et Suisse. L'application avertit 30 minutes avant, selon la devise choisie. Elle ne bloque rien, et le classement peut différer des 3 étoiles d'investing.com. Le lien vers Finance Calendar doit rester visible.
 
+## Notifications
+
+**Réglages > Notifications**, sur chaque appareil. Le serveur prévient quand le plan devient respecté dans MT5, 30 minutes avant une annonce importante (tâche `crons` de `wrangler.jsonc`, toutes les 5 minutes) et quand MT5 clôture un trade. Le message ne passe pas par Google : l'application le lit sur le serveur. Les clés VAPID se créent seules et restent dans la table `serveur`. Se déconnecter les coupe.
+
 ## Discipline et bilan
 
 - **Réglages > Discipline** : perte maximale par jour et par semaine (alerte à 80 % et à 100 % du résultat net), conditions à cocher avant d'entrer, erreurs à suivre. L'application avertit, elle ne bloque pas.
 - Le compte administrateur reçoit une fois le plan de `serveur/plan.js` (conditions et erreurs). Les autres comptes partent sans conditions.
-- À la clôture : date de clôture, erreurs et photo de sortie. Ensuite, un trade Réussi ou Perdant est définitif.
+- À la clôture : date de clôture, erreurs et photo de sortie. Ensuite, un trade Réussi ou Perdant est définitif ; seule une photo manquante peut être ajoutée, une fois, depuis l'Historique.
 - Le Bilan classe chaque trade à sa date de clôture. Les dépôts et retraits changent le capital, pas les résultats.
 - Le rapport PDF porte sur le mois affiché dans le calendrier.
 
@@ -146,6 +152,7 @@ Node 22 ou plus récent ; Python, Playwright et Pillow pour l'interface.
 node tests/serveur.mjs
 python3 tests/interface.py
 python3 tests/nouveautes.py
+node tests/sw.mjs
 ```
 
 ## Première version

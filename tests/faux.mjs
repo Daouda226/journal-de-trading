@@ -36,6 +36,8 @@ async function faussB2(u, o) {
   if (u.endsWith('b2_delete_file_version')) { const { fileName, fileId } = JSON.parse(o.body); if (b2.fichiers.get(fileName)?.f !== fileId) return rep({ code: 'file_not_present' }, 400); b2.fichiers.delete(fileName); return rep({}) }
   return rep({ code: 'inattendu' }, 400);
 }
+// Service de notification simulé
+export const push = { envois: [] };
 // Finance Calendar simulé : une annonce dollar dans 20 minutes, une livre dans 3 heures, une allemande sans heure
 export const cal = { cle: 'fc_cle-de-test-000000000001', appels: [], statut: 200 };
 function fauxCalendrier(u, o) {
@@ -47,6 +49,7 @@ function fauxCalendrier(u, o) {
 }
 globalThis.fetch = async (u, o = {}) => {
   u = String(u); const g = u.startsWith('https://generativelanguage.googleapis.com/'), a = u.startsWith('https://api.anthropic.com/');
+  if (/^https:\/\/fcm\.googleapis\.com\//.test(u)) { push.envois.push({ u, ...o }); return new Response('', { status: u.endsWith('/parti') ? 410 : 201 }) }
   if (u.startsWith('https://www.financecalendar.com/')) return fauxCalendrier(u, o);
   if (u.includes('backblazeb2.com')) return faussB2(u, o);
   if (!g && !a) return reel(u, o);
