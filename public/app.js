@@ -209,25 +209,36 @@ $('bCmp').onclick=async()=>{
     sig=String(r.description||'').slice(0,700);
     const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i)).map(x=>({t:cand[x.i],s:Math.max(0,Math.min(100,Math.round(+x.score))),why:String(x.raison||''),eye:false})).sort((a,b)=>b.s-a.s);
     // Deuxième regard, image contre image, sur les plus proches
-    const top=[];for(const x of m.slice(0,Math.min(4,imgMax-1)))if(x.t.photo)top.push([x,x.t.photo]);
-    if(top.length){
-      st('Vérification visuelle des plus proches…');
-      const v=(await B.analyse('verifier',[img,...top.map(x=>x[1])],[],c.signal)).comparaisons;
-      if(Array.isArray(v))for(const y of v){const x=top[y?.n-1]?.[0];if(x&&Number.isFinite(+y.score)){x.s=Math.max(0,Math.min(100,Math.round(+y.score)));x.why=String(y.commun||'')+(y.difference?' Différence : '+y.difference:'');x.eye=true}}
+    const top=m.slice(0,8).filter(x=>x.t.photo);
+    for(let d=0;d<top.length;d+=imgMax-1){
+      const lot=top.slice(d,d+imgMax-1);st(`Vérification visuelle des plus proches, ${Math.min(d+lot.length,top.length)} sur ${top.length}…`);let v;
+      try{v=(await B.analyse('verifier',[img,...lot.map(x=>x.t.photo)],[],c.signal)).comparaisons}catch(e){if(!d||e?.code==='arret')throw e;break} // le premier lot suffit pour un avis
+      if(Array.isArray(v))for(const y of v){const x=lot[y?.n-1];if(x&&Number.isFinite(+y.score)){x.s=Math.max(0,Math.min(100,Math.round(+y.score)));x.why=String(y.commun||'')+(y.difference?' Différence : '+y.difference:'');x.eye=true}}
     }
     if(me!==run)return;
-    verdict(m.sort((a,b)=>b.s-a.s),cand.length);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
+    verdict(m.sort((a,b)=>b.s-a.s),cand);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
   }catch(e){if(me===run)st(e?.code==='illisible'?'L’IA ne reconnaît pas de graphique lisible. Reprenez la photo de face, sans reflet.':ERR[e?.code]||'La comparaison a échoué. Réessayez.')}
   finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
 };
-function verdict(m,total){
-  const k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t)),ctx=`${$('vActif').value} ${$('vUt').value} à ${$('vSens').value==='achat'?'l’achat':'la vente'}`;let c='',h,p;
+// Vrai taux de réussite possible pour g réussis sur n (intervalle de Wilson, 5 % de risque de chaque côté)
+function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
+// Taux à dépasser pour gagner de l'argent, d'après la taille moyenne des gains et des pertes
+function seuilRentable(groupe){
+  if(rules.auto!==false)for(const[l,de]of[[groupe,'groupe'],[closed(),'tous']]){
+    const g=l.filter(t=>t.resu==='gagne'&&t.pnl>0).map(t=>t.pnl),p=l.filter(t=>t.resu==='perdu'&&t.pnl<0).map(t=>-t.pnl),m=a=>a.reduce((x,y)=>x+y,0)/a.length;
+    if(g.length>4&&p.length>4)return{v:Math.max(1,Math.min(99,m(p)/(m(p)+m(g))*100)),de}
+  }
+  return{v:rules.win,de:'regle'};
+}
+function verdict(m,cand){
+  const total=cand.length,tous=stats(cand),se=seuilRentable(cand),seuil=Math.round(se.v),k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t)),ctx=`${$('vActif').value} ${$('vUt').value} à ${$('vSens').value==='achat'?'l’achat':'la vente'}`,[bas,haut]=s.n?fourchette(s.g,s.n):[0,100];let c='',h,p;
   if(s.n<rules.n){h='Pas assez d’historique';p=s.n?`Il faut au moins ${rules.n} trades semblables clôturés pour décider. Aucune décision ne peut s’appuyer sur ces données.`:total?`Aucun trade semblable parmi vos ${total} trade${total>1?'s':''} ${ctx}.`:`Aucun trade ${ctx} clôturé à comparer.`}
-  else if(s.rate>=rules.win&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p='Entrée possible selon votre plan, si votre stop et votre risque sont fixés.'}
-  else{c='no';h='À éviter selon vos règles';p=s.rate<rules.win?`Le taux de réussite est sous votre seuil de ${rules.win} %.`:'Ces trades ne vous ont pas rapporté au total.'}
+  else if(bas>se.v&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p='L’écart est assez net pour ne pas être un simple hasard. Entrée possible si votre plan est respecté, avec votre stop et votre risque.'}
+  else if(haut<se.v){c='no';h='À éviter selon vos règles';p=`Même avec la marge d’erreur, le taux de réussite reste sous les ${seuil} % nécessaires.`}
+  else{h='Pas concluant';p=bas>se.v?'Le taux est bon, mais ces trades ne vous ont pas rapporté au total.':'Ces trades ne permettent pas de trancher : le résultat peut venir du hasard. Appuyez-vous sur votre plan, pas sur cet avis.'}
   avis={titre:h,n:s.n,taux:s.rate};
   const tuile=(v,l,d,b)=>`<div><b>${v}</b><span>${l}</span><small><i aria-hidden="true">${b?'✓':'✗'}</i>${d}</small></div>`;
-  const chif=s.n?`<div class="chif">${tuile(s.rate+' %','de réussite',`seuil ${rules.win} %`,s.rate>=rules.win)}${tuile(`${s.g} / ${s.n}`,'réussis',`minimum ${rules.n}`,s.n>=rules.n)}${s.nv?tuile(esc(money(s.sum)),'résultat cumulé',s.sum>0?'positif':'pas positif',s.sum>0):''}</div>`:'';
+  const chif=s.n?`<div class="chif">${tuile(s.rate+' %','de réussite',`seuil ${seuil} %`,s.rate>=se.v)}${tuile(`${s.g} / ${s.n}`,'réussis',`minimum ${rules.n}`,s.n>=rules.n)}${s.nv?tuile(esc(money(s.sum)),'résultat cumulé',s.sum>0?'positif':'pas positif',s.sum>0):''}</div><p style="margin-top:12px">Vrai taux probable : entre ${Math.round(bas)} % et ${Math.round(haut)} %.${tous.n>s.n?` Tous vos trades ${esc(ctx)} : ${tous.rate} % sur ${tous.n}.`:''}</p><p>${se.de==='regle'?`Seuil de ${seuil} % : votre réglage.`:`Seuil de ${seuil} % : le taux à dépasser pour gagner, vu vos gains et pertes moyens${se.de==='tous'?', tous trades confondus':''}.`}</p>`:'';
   const carte=x=>{const r=x.t.resu,v=x.t.pnl;return `<li class="m${x.s<rules.sim?' hors':''}">${pic(x.t.photo,x.t.vue)}<div><div class="mh"><span class="pill${r==='gagne'?' g':r==='perdu'?' p':''}">${RES[r]||''}</span>${typeof v==='number'?`<b class="${v>0?'win':v<0?'loss':''}">${esc(money(v))}</b>`:''}</div><div class="sim"><div class="bar"><i style="width:${x.s}%"></i></div><b>${x.s} %</b></div><p class="mute">${esc(day(x.t.date))} · ${esc(x.t.actif)} · ${x.eye?'vérifié sur image':'d’après la description'}</p>${x.why?`<p>${esc(x.why)}</p>`:''}${x.t.com?`<p class="note">${esc(x.t.com)}</p>`:''}</div></li>`};
   const pris=k.slice(0,6),hors=m.filter(x=>x.s<rules.sim).slice(0,4);
   $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p>${chif}</div><p class="mute" style="margin-top:8px">Calculé sur vos trades ${esc(ctx)} passés. Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>${pris.length?`<h3>Trades pris en compte${k.length>pris.length?` (${pris.length} sur ${k.length})`:` (${k.length})`}</h3><ul class="ms">${pris.map(carte).join('')}</ul>`:''}${hors.length?`<details${pris.length?'':' open'}><summary>Moins semblables, non comptés (${hors.length})</summary><p class="mute">Sous votre seuil de ressemblance de ${rules.sim} %.</p><ul class="ms">${hors.map(carte).join('')}</ul></details>`:''}`;
@@ -674,7 +685,7 @@ $('fCap').onsubmit=async e=>{
   const r={...rules,capital:s?n:null};$('bCap').disabled=true;
   try{await B.enregistrerRegles(r);rules=r;$('capital').blur();showRules();draw()}catch{dit('Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
-function showRules(){$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
+function showRules(){$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-auto').checked=rules.auto!==false;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
 function showDiscipline(){const f=n=>typeof n==='number'?String(n).replace('.',','):'';$('d-jour').value=f(rules.perteJour);$('d-sem').value=f(rules.perteSemaine);$('d-cond').value=mesConds().join('\n');$('d-err').value=mesErreurs().join('\n')}
 $('d-form').onsubmit=async e=>{
   e.preventDefault();const lire=(i,n,m)=>[...new Set($(i).value.split('\n').map(x=>x.trim().slice(0,m).trim()).filter(Boolean))].slice(0,n),lim={},dit=x=>{$('d-msg').textContent=x};
@@ -683,7 +694,7 @@ $('d-form').onsubmit=async e=>{
   try{await B.enregistrerRegles(r);rules=r;showDiscipline();voirListes();draw();dit('Enregistré.')}catch{dit('Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
 $('bRules').onclick=async()=>{
-  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={...rules,sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),dev:$('r-dev').value.trim()||'$',capital:rules.capital??null};
+  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={...rules,sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),auto:$('r-auto').checked,dev:$('r-dev').value.trim()||'$',capital:rules.capital??null};
   try{await B.enregistrerRegles(r);rules=r;showRules();draw();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
 };
 // Réglages de l'IA

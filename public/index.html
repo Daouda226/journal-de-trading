@@ -228,6 +228,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <p class="mute" id="ia-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Vos règles de décision</h3><p class="mute">L’application applique ces seuils à vos propres trades semblables. Elle ne prédit pas le marché.</p>
 <div><label>Similitude minimale (%)<input id="r-sim" type="number" min="30" max="95"></label><label>Trades semblables requis<input id="r-n" type="number" min="1" max="100"></label><label>Taux de réussite requis (%)<input id="r-win" type="number" min="1" max="100"></label><label>Monnaie du compte<input id="r-dev" maxlength="6"></label></div>
+<label class="demo"><input type="checkbox" id="r-auto">Calculer le taux requis d’après mes gains et mes pertes</label><p class="mute" style="margin-bottom:12px">Il faut au moins 5 trades gagnants et 5 perdants avec leur montant. Sinon, le taux ci-dessus s’applique.</p>
 <button id="bRules" disabled>Enregistrer les règles</button> <span class="mute" id="rMsg" role="status"></span></div>
 <div class="rules"><h3>Discipline</h3><p class="mute">Laissez vide ce que vous n’utilisez pas.</p>
 <style>@media(max-width:560px){#d-form label:has(textarea){grid-column:1/-1}}</style><form id="d-form" style="margin-top:14px"><label>Perte maximale par jour<input id="d-jour" inputmode="decimal" placeholder="Montant"></label><label>Perte maximale par semaine<input id="d-sem" inputmode="decimal" placeholder="Montant"></label>
@@ -272,7 +273,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=36"></script>
-<script src="fichiers.js?v=36"></script>
-<script src="app.js?v=36"></script>
+<script src="backend.js?v=37"></script>
+<script src="fichiers.js?v=37"></script>
+<script src="app.js?v=37"></script>
 </body></html>

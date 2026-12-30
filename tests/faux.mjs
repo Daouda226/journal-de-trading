@@ -60,7 +60,7 @@ globalThis.fetch = async (u, o = {}) => {
   appels.push({ n, t, u, b, images: p.slice(0, -1).map(x => g ? x.inline_data.data : x.source.data) });
   if (ia.panne?.[0].test(u)) return rep({ error: { message: 'high demand' } }, ia.panne[1]);
   if (ia.reponse) return rep(ia.reponse.corps, ia.reponse.status);
-  const x = JSON.stringify(t.startsWith('La première') ? { comparaisons: [1, 2, 3, 4].map(n => ({ n, score: 90 - n * 5, commun: 'Rejet <b>net</b>.', difference: 'Volatilité.' })) }
+  const x = JSON.stringify(t.startsWith('La première') ? { comparaisons: [1, 2, 3, 4].map(n => ({ n, tendance: 4, volatilite: 4, declencheur: 4 - n % 2, position: 3, oscillateur: n === 4 ? -1 : 3, commun: 'Rejet <b>net</b>.', difference: 'Volatilité.' })) }
     : t.startsWith("L'image") ? { lisible: true, description: 'Tendance haussière, repli', semblables: [0, 1, 2, 3, 4, 5, 6, 99].map(i => ({ i, score: 78 - i * 4, raison: 'Même structure.' })) }
     : { descriptions: Array(n).fill('Tendance haussière') });
   return rep(g ? { candidates: [{ finishReason: 'STOP', content: { parts: [{ thought: true, text: 'réflexion' }, { text: x }] } }] } : { content: [{ type: 'text', text: x }] });

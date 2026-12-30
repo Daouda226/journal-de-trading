@@ -341,7 +341,7 @@ async function api(req, env, url, fond) {
     const r = await req.json().catch(() => ({})), v = await B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi).first(), avant = v ? JSON.parse(v.doc) : {};
     // Une ancienne version de la page n'envoie pas ces champs : on garde leur valeur
     const garde = (k, f) => k in r ? f(r[k]) : avant[k], perte = x => typeof x === 'number' && x > 0 && x <= 1e12 ? x : null;
-    await ecrire(B, moi, 'regles', { perteJour: garde('perteJour', perte), perteSemaine: garde('perteSemaine', perte), conditions: garde('conditions', x => liste(x, 10, 80)), erreurs: garde('erreurs', x => liste(x, 15, 40)), sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null });
+    await ecrire(B, moi, 'regles', { perteJour: garde('perteJour', perte), perteSemaine: garde('perteSemaine', perte), conditions: garde('conditions', x => liste(x, 10, 80)), erreurs: garde('erreurs', x => liste(x, 15, 40)), sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), auto: garde('auto', x => x !== false), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null });
     return json({ ok: true });
   }
   if (quoi === 'mouvements' && UUID.test(id || '')) {
