@@ -28,6 +28,7 @@ export async function echanger(req, B) {
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
   const etat = { reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+    annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
   for (const r of (Array.isArray(x.resultats) ? x.resultats : []).slice(0, 10))
@@ -38,11 +39,18 @@ export async function echanger(req, B) {
   const d = JSON.parse(o.doc); return reponse(['ORDRE', o.id, d.symbole, d.sens, d.stop].join('|'));
 }
 
+// Calendrier de MT5, pour les comptes sans clé Finance Calendar
+export async function calendrier(B, compte) {
+  const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null; if (!l) return null;
+  const ok = !!e?.annonces, jour = new Date(l.vu).toISOString().slice(0, 10);
+  return { cle: null, source: 'mt5', jour, complet: ok, erreur: ok ? null : 'mt5', events: ok ? e.annonces.sort((a, b) => (a.heure || a.date).localeCompare(b.heure || b.date)) : [] };
+}
 const frais = (l, e) => l.vu > Date.now() - (e.pas === 3 ? 12_000 : 45_000);
 export async function vue(B, compte) {
   const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(); if (!l) return { lie: false };
   const e = l.etat ? JSON.parse(l.etat) : null, o = await B.prepare('select id, doc, statut, cree, reponse from ordres where compte = ? and cree > ? order by cree desc limit 1').bind(compte, Date.now() - 6e5).first();
   const statut = o && (o.statut === 'attente' && o.cree < Date.now() - VALIDE ? 'expire' : o.statut === 'envoye' && o.cree < Date.now() - 60_000 ? 'inconnu' : o.statut);
+  if (e) delete e.annonces;
   return { lie: true, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
 }
 export async function commander(B, compte, x, Erreur) {

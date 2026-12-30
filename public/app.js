@@ -310,32 +310,32 @@ let news=null,newsLe=0;const AVANT=30*6e4;
 const cleNews=()=>CLE+uid+':annonces',concerne=(d,a)=>!/^[A-Z]{3}\/[A-Z]{3}$/.test(a||'')||a.includes(d),gmt=h=>h.slice(11,16)+' GMT';
 const bientot=a=>(news?.events||[]).map(e=>({...e,dans:e.heure?Date.parse(e.heure)-Date.now():NaN})).filter(e=>e.dans>=0&&e.dans<=AVANT&&concerne(e.devise,a));
 async function chargerNews(force){
-  const qui=uid,j=new Date().toISOString().slice(0,10);if(!enLigne||!force&&Date.now()-newsLe<9e5&&news?.jour===j)return voirNews();
+  const qui=uid,j=new Date().toISOString().slice(0,10);if(!enLigne||!force&&Date.now()-newsLe<(news?.jour===j&&(news.cle||news.complet)?9e5:15e3))return voirNews();
   newsLe=Date.now();try{const n=await B.annonces();if(uid!==qui)return;news=n;try{localStorage.setItem(cleNews(),JSON.stringify(n))}catch{}}catch{}voirNews();
 }
 function voirNews(){
-  const j=new Date().toISOString().slice(0,10),on=!!news?.cle,a=$('actif').value,b=on?bientot(a):[],frais=news?.jour===j,l=on&&frais?news.events.filter(e=>(e.heure||e.date).slice(0,10)===j):[],sur=frais&&news.complet;
-  $('news').hidden=!on;$('n-suppr').hidden=!on;$('n-etat').textContent=on?`Clé enregistrée : ${news.cle}.`:'Aucune clé enregistrée';
+  const j=new Date().toISOString().slice(0,10),cle=!!news?.cle,on=cle||!!news?.source,a=$('actif').value,b=on?bientot(a):[],frais=news?.jour===j,l=on&&frais?news.events.filter(e=>(e.heure||e.date).slice(0,10)===j):[],sur=frais&&news.complet;
+  $('news').hidden=!on;$('n-suppr').hidden=!cle;$('newsS').innerHTML=cle?'<a href="https://www.financecalendar.com" target="_blank" rel="noopener">Finance Calendar</a>':'calendrier de MetaTrader 5';$('n-etat').textContent=cle?`Clé enregistrée : ${news.cle}.`:'Aucune clé enregistrée';
   const t=b.length?`<b>${b.length>1?'Annonces importantes':'Annonce importante'} dans moins de 30 minutes</b>${b.map(e=>`${esc(e.devise)} à ${gmt(e.heure)} : ${esc(e.nom)}`).join('<br>')}<br>Votre plan dit de ne pas prendre de nouvelle position.`:'';
   if($('newsA').innerHTML!==t)$('newsA').innerHTML=t;if(!on)return;
   $('newsD').children[0].textContent=l.length?`${l.length} annonce${l.length>1?'s':''} importante${l.length>1?'s':''} aujourd’hui${sur?'':' (liste incomplète)'}`:sur?'Aucune annonce importante trouvée aujourd’hui':'Calendrier indisponible : vérifiez les annonces vous-même';
   $('newsD').children[1].innerHTML=l.map(e=>`<div class="gp${e.heure&&Date.parse(e.heure)<Date.now()?' passe':''}"><span>${esc(e.nom)}</span><b>${esc(e.devise)} ${e.heure?gmt(e.heure):'heure inconnue'}</b></div>`).join('')+(news.erreur?`<p class="mute" style="margin-top:8px">${esc(ERRN[news.erreur]||ERRN.annonces)}</p>`:'');
 }
-const ERRN={cle:'Finance Calendar refuse cette clé. Vérifiez-la dans Réglages.',annonces_quota:'La limite gratuite de Finance Calendar est atteinte. Le calendrier reviendra au prochain renouvellement.',annonces:'Finance Calendar ne répond pas. Nouvel essai dans une heure.'};
+const ERRN={mt5:'Le calendrier de MT5 ne répond pas.',cle:'Finance Calendar refuse cette clé. Vérifiez-la dans Réglages.',annonces_quota:'La limite gratuite de Finance Calendar est atteinte. Le calendrier reviendra au prochain renouvellement.',annonces:'Finance Calendar ne répond pas. Nouvel essai dans une heure.'};
 $('actif').addEventListener('change',voirNews);
-setInterval(()=>{if(uid&&!document.hidden)news?.jour===new Date().toISOString().slice(0,10)?voirNews():news?.cle&&chargerNews()},20000);
+setInterval(()=>{if(uid&&!document.hidden)news?.jour===new Date().toISOString().slice(0,10)?voirNews():(news?.cle||news?.source)&&chargerNews()},20000);
 $('n-form').onsubmit=async e=>{
   e.preventDefault();const c=$('n-cle').value.trim(),dit=x=>{$('n-msg').textContent=x};if(!c){dit('Collez d’abord votre clé.');$('n-cle').focus();return}
   $('n-ok').disabled=true;dit('Test de la clé…');
   try{news=await B.cleAnnonces(c);newsLe=Date.now();$('n-cle').value='';try{localStorage.setItem(cleNews(),JSON.stringify(news))}catch{}voirNews();dit(news.erreur?ERRN[news.erreur]:'La clé fonctionne. Les annonces du jour sont dans l’onglet Trade.')}catch(x){dit(ERRN[x?.code]||'Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
-$('n-suppr').onclick=async()=>{if(!deuxFois($('n-suppr'),'Confirmer'))return;try{news=await B.supprimerAnnonces();try{localStorage.removeItem(cleNews())}catch{}voirNews();$('n-msg').textContent='Clé supprimée.'}catch{$('n-msg').textContent='Échec. Réessayez.'}};
+$('n-suppr').onclick=async()=>{if(!deuxFois($('n-suppr'),'Confirmer'))return;try{await B.supprimerAnnonces();news=await B.annonces();try{localStorage.removeItem(cleNews())}catch{}voirNews();$('n-msg').textContent='Clé supprimée.'}catch{$('n-msg').textContent='Échec. Réessayez.'}};
 // MetaTrader 5 : l'application demande, le programme MT5 vérifie le plan une dernière fois puis passe l'ordre
 let mt=null,mtSym='',mtEnvoi=false,mtId='',mtDit='',mtLe=0;
 const REGLES_MT=['Tendance H4','Cassure M30 clôturée hors de la bande','Bandes resserrées avant la cassure','RSI M30 dans la zone','Horaires du plan','Pas d’annonce importante','Volatilité','Marché ouvert','Pas de position déjà ouverte'];
 const prixMt=(n,d)=>n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false}),sommeMt=(n,m)=>n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+m;
 const ERRMT={mt5_absent:'MT5 ne répond plus. Rien n’a été envoyé.',mt5_bloque:'MT5 bloque les ordres. Rien n’a été envoyé.',mt5_plan:'Le plan n’est plus respecté. Rien n’a été envoyé.',mt5_stop:'Le stop est du mauvais côté du prix. Rien n’a été envoyé.',mt5_occupe:'Un ordre est déjà en cours. Attendez sa réponse.',session:'Votre session a expiré. Reconnectez-vous.'};
-async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;mt=x;mtLe=Date.now()}catch{}voirMt()}
+async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;mt=x;mtLe=Date.now();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
 function voirMt(){
   const lie=!!mt?.lie;$('mt').hidden=!lie;$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
@@ -374,7 +374,7 @@ $('x-lier').onclick=async()=>{
   try{const c=(await B.lierMt5()).code;$('x-code').textContent=c;$('x-code').hidden=$('x-copier').hidden=false;$('x-msg').textContent='Collez ce code dans CodeLiaison, dans MT5. Il ne sera plus affiché. Ne le partagez avec personne : il permet de se faire passer pour votre MT5.';await chargerMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}
 };
 $('x-copier').onclick=async()=>{try{await navigator.clipboard.writeText($('x-code').textContent);$('x-msg').textContent='Code copié.'}catch{$('x-msg').textContent='Sélectionnez le code et copiez-le.'}};
-$('x-delier').onclick=async()=>{if(!deuxFois($('x-delier'),'Confirmer'))return;try{mt=await B.delierMt5();$('x-code').textContent='';$('x-code').hidden=$('x-copier').hidden=true;$('x-msg').textContent='Liaison coupée. MT5 ne reçoit plus d’ordres.';voirMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}};
+$('x-delier').onclick=async()=>{if(!deuxFois($('x-delier'),'Confirmer'))return;try{mt=await B.delierMt5();$('x-code').textContent='';$('x-code').hidden=$('x-copier').hidden=true;$('x-msg').textContent='Liaison coupée. MT5 ne reçoit plus d’ordres.';voirMt();chargerNews(true)}catch{$('x-msg').textContent='Échec. Réessayez.'}};
 // Limites de perte : résultat net du jour et de la semaine
 function limites(){
   const v=closed().filter(t=>typeof t.pnl==='number'),j=now().slice(0,10),p={a:j,b:j+'~'};

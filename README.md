@@ -122,6 +122,8 @@ Les boutons **Acheter** et **Vendre** de l'application envoient une demande au s
 
 ## Annonces économiques
 
+Avec MetaTrader 5 relié, aucune clé n'est nécessaire : le programme envoie les annonces importantes de son calendrier. Sinon, il faut une clé Finance Calendar, dont la délivrance peut prendre plusieurs jours. La clé, si elle existe, est prioritaire.
+
 Chaque utilisateur colle sa clé Finance Calendar (offre gratuite « Free Developer », usage personnel) dans **Réglages > Annonces économiques**. Le serveur fait deux demandes par jour et par compte, pour les annonces d'importance haute : États-Unis, zone euro, Allemagne, France, Royaume-Uni et Suisse. L'application avertit 30 minutes avant, selon la devise choisie. Elle ne bloque rien, et le classement peut différer des 3 étoiles d'investing.com. Le lien vers Finance Calendar doit rester visible.
 
 ## Discipline et bilan

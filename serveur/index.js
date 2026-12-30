@@ -355,7 +355,7 @@ async function api(req, env, url) {
   if (quoi === 'annonces') { // calendrier économique
     const v = await B.prepare("select doc from preferences where compte = ? and cle = 'annonces'").bind(moi).first(), d = v ? JSON.parse(v.doc) : null;
     if (m === 'GET') {
-      const cle = d && await dechiffrer(env, d.cle); if (!cle) return json(annonces.vue(null));
+      const cle = d && await dechiffrer(env, d.cle); if (!cle) return json(await mt5.calendrier(B, moi) || annonces.vue(null));
       // Un essai par heure au plus, même avec plusieurs onglets
       if (!annonces.aJour(d) && await compter(B, `annonces:${moi}:` + new Date().toISOString().slice(0, 13), 1, Date.now() + H)) await ecrire(B, moi, 'annonces', await annonces.actualiser(d, cle, Erreur));
       return json(annonces.vue(d, '…' + cle.slice(-4)));

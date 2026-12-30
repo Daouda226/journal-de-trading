@@ -23,12 +23,13 @@ with sync_playwright() as p:
             g.locator('#x-bloc').screenshot(path=str(SORTIE / f'm-{nom}-regl.png')); g.click('#t-trade'); assert "n’est pas connecté" in g.inner_text('#mtE') and g.is_hidden('#mtB')
             m = subprocess.Popen(['sh', str(ICI / 'mt5.sh'), U, code, '60'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); attendre(g, "!mtB.hidden&&mtE.textContent.includes('20 USD')")
             assert g.inner_text('#mtC') == 'Compte démo' and g.locator('#mtT .oui').count() > 9 and g.is_disabled('#mtA') and '▲' in g.inner_text('#mtS')
+            attendre(g, "!document.getElementById('news').hidden"); g.select_option('#actif', 'EUR/USD'); assert "Emploi 'US'" in g.inner_text('#newsA') and 'USD à' in g.inner_text('#newsA'), g.inner_text('#news'); g.click('#newsD summary'); assert 'calendrier de MetaTrader 5' in g.inner_text('#newsD'); g.click('#newsD summary')
             g.fill('#mtP', '1,2'); assert g.is_disabled('#mtA') and g.is_disabled('#mtV'); g.fill('#mtP', '1,0952'); assert g.is_enabled('#mtA') and g.is_disabled('#mtV') and '1,11020' in g.inner_text('#mtI'); assert g.evaluate('document.documentElement.scrollWidth<=innerWidth')
             g.click('#mtA'); assert 'Confirmer : acheter EUR/USD' in g.inner_text('#mtA'); g.locator('#mt').screenshot(path=str(SORTIE / f'm-{nom}.png')); g.fill('#mtP', '1,0951'); g.click('#mtA'); g.wait_for_timeout(300); assert g.inner_text('#mtM') == '', 'ordre parti sans nouvelle confirmation'; g.fill('#mtP', '1,0952'); g.click('#mtA'); g.click('#mtA')
             attendre(g, "mtM.textContent.includes('Trade ouvert')"); t = g.inner_text('#mtM'); assert '0,04 lot' in t and '1,1002' in t and '1,1102' in t, t; assert g.input_value('#actif') == 'EUR/USD' and g.input_value('#sens') == 'achat'
             attendre(g, "mtT.textContent.length>0&&document.querySelectorAll('#mtT tbody tr')[8].querySelector('.non')"); g.fill('#mtP', '1,0952'); assert g.is_disabled('#mtA'); g.locator('#mt').screenshot(path=str(SORTIE / f'm-{nom}-ok.png'))
             subprocess.run(['pkill', '-f', 'tests/mt5.sh ' + U]); subprocess.run(['pkill', '-x', 'essais']); attendre(g, "mtB.hidden&&mtE.textContent.includes('pas connecté')")
-            g.click('#t-regl'); g.click('#x-delier'); g.click('#x-delier'); attendre(g, "document.getElementById('x-msg').textContent.includes('coupée')"); g.click('#t-trade'); assert g.is_hidden('#mt')
+            g.click('#t-regl'); g.click('#x-delier'); g.click('#x-delier'); attendre(g, "document.getElementById('x-msg').textContent.includes('coupée')"); g.click('#t-trade'); assert g.is_hidden('#mt'); attendre(g, "document.getElementById('news').hidden")
         finally:
             subprocess.run(['pkill', '-x', 'essais']); s.terminate(); s.wait()
     nav.close()

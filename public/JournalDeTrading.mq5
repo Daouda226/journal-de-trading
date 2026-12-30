@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.00"
+#property version   "1.10"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -41,6 +41,8 @@ string message="Demarrage";
 datetime dernierEchange=0;
 datetime calendrierVu=0;
 bool calendrierOk=false;
+datetime annoncesVues=0;
+string annonces="null";    // annonces importantes envoyees a l'application
 ulong aControler[];         // positions manuelles a controler par le gardien
 
 //+------------------------------------------------------------------+
@@ -260,6 +262,47 @@ string Propre(string t)
    return(t);
   }
 
+// Annonces importantes d'hier soir a demain, en heure GMT. "null" si le calendrier ne repond pas.
+string Annonces()
+  {
+   if(annoncesVues>0 && TimeLocal()-annoncesVues<600 && annonces!="null")
+      return(annonces);
+   annoncesVues=TimeLocal();
+   annonces="null";
+   datetime t=TimeTradeServer();
+   // Decalage du courtier avec GMT, arrondi au quart d'heure
+   long decalage=(long)MathFloor(((double)(t-TimeGMT()))/900.0+0.5)*900;
+   string monnaies[];
+   StringSplit("USD,EUR,GBP,CHF",',',monnaies);
+   string s="";
+   int total=0;
+   int nombre=0;
+   for(int k=0; k<ArraySize(monnaies); k++)
+     {
+      MqlCalendarValue v[];
+      int n=CalendarValueHistory(v,t-86400,t+2*86400,NULL,monnaies[k]);
+      if(n<0)
+         return(annonces);
+      total+=n;
+      for(int j=0; j<n && nombre<60; j++)
+        {
+         MqlCalendarEvent e;
+         if(!CalendarEventById(v[j].event_id,e))
+            return(annonces);
+         if(e.importance!=CALENDAR_IMPORTANCE_HIGH)
+            continue;
+         if(s!="")
+            s+=",";
+         s+="{\"n\":\""+Propre(e.name)+"\",\"m\":\""+monnaies[k]+"\",\"t\":"+IntegerToString((long)v[j].time-decalage)+",\"h\":"+(e.time_mode==CALENDAR_TIMEMODE_DATETIME ? "true" : "false")+"}";
+         nombre++;
+        }
+     }
+   // Rien du tout sur trois jours pour quatre monnaies : un week-end, ou un calendrier en panne
+   if(total>0 || calendrierOk)
+      annonces="["+s+"]";
+   return(annonces);
+  }
+
 string Etat()
   {
    string s="";
@@ -274,7 +317,7 @@ string Etat()
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\"}";
      }
    string debut="{\"reel\":";
-   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"resultats\":["+resultats+"]}");
+   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"resultats\":["+resultats+"]}");
   }
 
 void Echanger()

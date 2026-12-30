@@ -25,7 +25,7 @@ enum ENUM_ORDER_TYPE { ORDER_TYPE_BUY, ORDER_TYPE_SELL };
 enum { TRADE_RETCODE_PLACED = 10008, TRADE_RETCODE_DONE = 10009, TRADE_RETCODE_DONE_PARTIAL = 10010, TRADE_RETCODE_TIMEOUT = 10012, TRADE_RETCODE_CONNECTION = 10031 };
 enum { POSITION_SYMBOL, POSITION_TYPE, POSITION_SL, POSITION_TYPE_BUY = 0, TRADE_TRANSACTION_DEAL_ADD = 6, DEAL_ENTRY = 10, DEAL_MAGIC, DEAL_REASON, DEAL_TIME, DEAL_POSITION_ID, DEAL_ENTRY_IN = 0, DEAL_REASON_CLIENT = 0, DEAL_REASON_MOBILE = 1, DEAL_REASON_WEB = 2 };
 struct MqlDateTime { int hour; }; struct MqlTick { double bid, ask; datetime time; };
-struct MqlCalendarValue { ulong event_id; datetime time; }; struct MqlCalendarEvent { int importance, time_mode; };
+struct MqlCalendarValue { ulong event_id; datetime time; }; struct MqlCalendarEvent { int importance, time_mode; string name; };
 struct MqlTradeTransaction { int type; ulong deal; }; struct MqlTradeRequest {}; struct MqlTradeResult {};
 // ---- Monde simulé
 struct Bande { std::vector<double> mil, haut, bas; };
@@ -55,7 +55,7 @@ inline string SymbolInfoString(string s, int k) { return k == SYMBOL_CURRENCY_BA
 inline long long SymbolInfoInteger(string s, int k) { return k == SYMBOL_DIGITS ? M::symboles[s].d : k == SYMBOL_TRADE_STOPS_LEVEL ? M::minStops : 4; }
 inline double SymbolInfoDouble(string s, int k) { return k == SYMBOL_POINT || k == SYMBOL_TRADE_TICK_SIZE ? std::pow(10, -M::symboles[s].d) : k == SYMBOL_VOLUME_MAX ? 50 : 0.01; }
 inline int CalendarValueHistory(Tab<MqlCalendarValue> &v, datetime a, datetime b, const void *, string m) { v.v.clear(); if (!M::calendrier) return -1; int i = 0; for (auto &x : M::annonces) { if (x.first == m && x.second.first >= a && x.second.first < b) v.v.push_back({(ulong)i, x.second.first}); i++; } return v.v.size(); }
-inline bool CalendarEventById(ulong i, MqlCalendarEvent &e) { e = {M::annonces[i].second.second, 0}; return true; }
+inline bool CalendarEventById(ulong i, MqlCalendarEvent &e) { e = {M::annonces[i].second.second, 0, "Emploi \"US\""}; return true; }
 inline int PositionsTotal() { return M::positions.size(); } inline string PositionGetSymbol(int i) { return M::positions[i].s; } inline int choisie = -1;
 inline bool PositionSelectByTicket(ulong t) { for (size_t i = 0; i < M::positions.size(); i++) if (M::positions[i].t == t) { choisie = i; return true; } return false; }
 inline string PositionGetString(int) { return M::positions[choisie].s; } inline long long PositionGetInteger(int) { return M::positions[choisie].type; } inline double PositionGetDouble(int) { return M::positions[choisie].sl; }

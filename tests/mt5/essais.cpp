@@ -27,6 +27,9 @@ int main(int argc, char **argv) {
   neuf(); M::calendrier = false; VRAI(V(true)[5] == '0'); neuf(); M::annonces.clear(); VRAI(V(true)[5] == '0');
   neuf(); M::symboles["EURUSD"].atr = {.0018, .001}; VRAI(V(true) == "111111011"); neuf(); M::positions.push_back({99, "EURUSD", 0, .1, 1, 2}); VRAI(V(true) == "111111110");
   neuf(); M::symboles["EURUSD"].b30.haut.resize(50); VRAI(V(true).substr(1, 2) == "00"); // historique trop court
+  // Annonces envoyées à l'application, en heure GMT
+  neuf(); annoncesVues = 0; M::annonces = {{"USD", {TimeTradeServer() + 1200, 3}}, {"GBP", {TimeTradeServer() + 60, 1}}, {"JPY", {TimeTradeServer(), 3}}}; VRAI(Annonces() == "[{\"n\":\"Emploi 'US'\",\"m\":\"USD\",\"t\":" + std::to_string(M::maintenant + 1200) + ",\"h\":true}]");
+  neuf(); annoncesVues = 0; M::calendrier = false; VRAI(Annonces() == "null"); M::calendrier = true; VRAI(Annonces() != "null"); neuf(); annoncesVues = 0; calendrierOk = false; M::annonces.clear(); VRAI(Annonces() == "null");
   // Exécution : risque et objectif
   neuf(); Executer("a", "EURUSD", true, 1.0952); VRAI(M::positions.size() == 1); { Pos p = M::positions[0]; VRAI(p.type == 0 && std::abs(p.lots - .04) < 1e-9 && std::abs(p.tp - 1.1102) < 1e-9 && std::abs(p.sl - 1.0952) < 1e-9); VRAI((1.1002 - p.sl) * 100000 * p.lots <= 20.000001); VRAI(resultats.find("\"ok\":true") != string::npos); }
   Executer("b", "EURUSD", true, 1.0952); VRAI(M::positions.size() == 1);
@@ -43,7 +46,7 @@ int main(int argc, char **argv) {
   std::cout << "Programme MT5 (simulation) : " << faits << " vérifications réussies\n";
   // Bout en bout avec le vrai serveur : essais <adresse> <code> <secondes>
   if (argc > 3) {
-    neuf(); GardienActif = false; AdresseSite = argv[1]; CodeLiaison = argv[2];
+    neuf(); M::maintenant = time(nullptr) / 60 * 60; M::annonces = {{"USD", {TimeTradeServer() + 1200, 3}}}; annoncesVues = 0; HeureDebut = 0; HeureFin = 24; MinutesAnnonce = 5; GardienActif = false; AdresseSite = argv[1]; CodeLiaison = argv[2];
     M::web = [](const string &u, const string &h, const string &d, string &r) { FILE *f = fopen("/tmp/mt5-envoi", "w"); fwrite(d.data(), 1, d.size(), f); fclose(f); string e = h.substr(0, h.find("\r\n")), a = h.substr(h.find("\r\n") + 2); a = a.substr(0, a.find("\r\n")); string c = "curl -s --noproxy localhost -w '%{http_code}' -H '" + e + "' -H '" + a + "' --data-binary @/tmp/mt5-envoi " + u; FILE *p = popen(c.c_str(), "r"); char b[999]; size_t n; while ((n = fread(b, 1, 999, p))) r.append(b, n); pclose(p); int code = r.size() >= 3 ? atoi(r.substr(r.size() - 3).c_str()) : 0; r.resize(r.size() >= 3 ? r.size() - 3 : 0); return code ? code : -1; };
     for (int i = 0; i < atoi(argv[3]) * 2; i++) { OnTimer(); if (i == 0) std::cout << message << std::endl; std::system("sleep 0.5"); }
   }
