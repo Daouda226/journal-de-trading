@@ -4,7 +4,7 @@ from PIL import Image
 from pathlib import Path
 import subprocess
 ICI = Path(__file__).parent; SORTIE = ICI / 'sortie'; SORTIE.mkdir(exist_ok=True); U = 'http://localhost:8765'
-Image.new('RGB', (90, 60), '#1a9').save(SORTIE / 'c.jpg'); erreurs = []
+Image.new('RGB', (90, 60), '#1a9').save(SORTIE / 'c.jpg'); Image.effect_noise((1280, 720), 60).save('/tmp/mt5-photo.png'); erreurs = []
 def attendre(g, js):
     for _ in range(150):
         if g.evaluate(js): return
@@ -27,6 +27,10 @@ with sync_playwright() as p:
             g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth>0'); b = {k: g.locator(k).bounding_box() for k in ('.cmpB', '#conds', '#mt', '#vGo')}
             if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['width'] > 340 and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGo']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and abs(b['#vGo']['x'] + b['#vGo']['width']/2 - b['#conds']['x'] - b['#conds']['width']/2) < 2, b
             else: assert b['.cmpB']['y'] < b['#conds']['y'] < b['#mt']['y'] < b['#vGo']['y'], b
+            if nom == 'ordi':
+                assert g.inner_text('#vCamB') == 'Capturer MT5'; g.click('#vClr')
+                for ut in ('M30', 'H1'): g.select_option('#vUt', ut); g.click('#vCamB'); assert g.is_disabled('#vCamB') and 'en cours' in g.inner_text('#vCamB'); attendre(g, 'vPrev.naturalWidth===1280&&!vCamB.disabled'); assert g.inner_text('#cmpT') != '' and g.inner_text('#vCamB') == 'Capturer MT5'; g.click('#vClr')
+                g.locator('#p-trader').screenshot(path=str(SORTIE / 'm-capture.png')); g.select_option('#vUt', 'M30'); g.click('#t-trade'); g.select_option('#actif', 'GBP/USD'); g.click('#bCam'); attendre(g, "fMsg.textContent.includes('Symboles')"); g.select_option('#actif', 'EUR/USD'); g.click('#bCam'); attendre(g, 'prev.naturalWidth===1280'); g.click('#bClr'); g.select_option('#actif', ''); g.click('#t-trader'); g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth===90')
             g.fill('#mtP', '1,2'); assert 'une vente' in g.inner_text('#mtI') and g.is_disabled('#mtA') and g.is_disabled('#mtV'); g.fill('#mtP', '1,0952'); assert g.is_disabled('#mtA') and 'reste 10' in g.inner_text('#mtR')
             for k in range(10): assert g.is_disabled('#mtA'); g.check(f'#conds input >> nth={k}')
             assert g.is_hidden('#mtR'); g.select_option('#vSens', 'vente'); assert g.is_disabled('#mtA') and 'reste 10' in g.inner_text('#mtR'); g.select_option('#vSens', 'achat')

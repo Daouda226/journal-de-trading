@@ -1,5 +1,6 @@
 // Liaison avec MetaTrader 5. Le programme public/JournalDeTrading.mq5 interroge ce serveur, vérifie le plan et passe les ordres.
 // Le serveur ne connaît ni le compte de courtage ni son mot de passe.
+import { Buffer } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
 import { notifier } from './notifications.js';
 const hache = s => createHash('sha256').update('mt5.' + s).digest('hex');
@@ -9,6 +10,8 @@ export const TABLES = [
   'create table if not exists ordres (id text primary key, compte text not null, doc text not null, statut text not null, cree integer not null, reponse text)',
   // Positions ouvertes par l'application, à clôturer dans le journal. courtier : empreinte du compte MT5
   'create table if not exists suivis (compte text not null, courtier text not null, ticket text not null, trade text not null, primary key (compte, courtier, ticket))',
+  // Photo du graphique demandée à MT5, une seule par compte. statut : attente, envoye, prete, erreur
+  'create table if not exists captures (compte text primary key, id text not null, demande text not null, statut text not null, cree integer not null, image text)',
   'create index if not exists ordres_compte on ordres (compte, cree)',
 ];
 const REGLES = 9, VALIDE = 15_000, texte = (v, n) => String(v ?? '').replace(/[\u0000-\u001f|]/g, ' ').slice(0, n), nombre = v => Number.isFinite(v) ? v : 0;
@@ -22,15 +25,44 @@ export async function lier(B, compte) {
 }
 export const delier = (B, compte) => B.batch([B.prepare('delete from mt5 where compte = ?').bind(compte), B.prepare("update ordres set statut = 'expire' where compte = ? and statut = 'attente'").bind(compte)]);
 
+const texteBrut = (t, s = 200) => new Response(t, { status: s, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+const parCode = async (req, B) => { const j = (req.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{48})$/)?.[1]; return j && await B.prepare('select compte, etat from mt5 where jeton = ?').bind(hache(j)).first() };
+const UNITES = ['M1', 'M3', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1', 'W1'], DEMANDE = 30_000;
+// L'application demande une photo ; MT5 la prend à son prochain passage et l'envoie ici
+export async function demanderPhoto(B, compte, x, Erreur) {
+  const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null;
+  if (!e || !frais(l, e)) throw new Erreur('mt5_absent', 409);
+  if (!e.photo) throw new Erreur('mt5_ancien', 409);
+  const s = e.symboles.find(s => s.s === x.symbole) || e.symboles.find(s => s.n === x.devise);
+  if (!s) throw new Erreur('mt5_symbole');
+  if (!UNITES.includes(x.ut)) throw new Erreur('requete');
+  const id = randomBytes(12).toString('hex');
+  await B.prepare("insert into captures (compte, id, demande, statut, cree) values (?1, ?2, ?3, 'attente', ?4) on conflict (compte) do update set id = ?2, demande = ?3, statut = 'attente', cree = ?4, image = null").bind(compte, id, s.s + '|' + x.ut, Date.now()).run();
+  return { id };
+}
+export async function lirePhoto(B, compte, id, Erreur) {
+  const c = await B.prepare('select statut, image from captures where compte = ? and id = ?').bind(compte, id || '').first(); if (!c) throw new Erreur('photo', 404);
+  if (c.statut === 'erreur') return Response.json({ etat: 'erreur', raison: c.image }, { headers: { 'Cache-Control': 'no-store' } });
+  if (c.statut !== 'prete') return Response.json({ etat: 'attente' }, { headers: { 'Cache-Control': 'no-store' } });
+  return new Response(Buffer.from(c.image, 'base64'), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
+export async function recevoirPhoto(req, B) {
+  const l = await parCode(req, B); if (!l) return texteBrut('REFUS', 401);
+  if (Number(req.headers.get('Content-Length')) > 1_300_000) return texteBrut('TROP GRAND', 413);
+  const o = Buffer.from(await req.arrayBuffer()), png = o.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
+  if (o.length > 1_300_000) return texteBrut('TROP GRAND', 413);
+  await B.prepare("update captures set statut = ?, image = ? where compte = ? and id = ? and statut = 'envoye'").bind(png ? 'prete' : 'erreur', png ? o.toString('base64') : texte(o.toString('utf8'), 150), l.compte, req.headers.get('X-Photo') || '').run();
+  return texteBrut('OK');
+}
+
 // Appelé par le programme MT5, toutes les 3 secondes pendant les horaires du plan
 export async function echanger(req, B, fond) {
-  const reponse = (t, s = 200) => new Response(t, { status: s, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
-  const jeton = (req.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{48})$/)?.[1], l = jeton && await B.prepare('select compte, etat from mt5 where jeton = ?').bind(hache(jeton)).first();
+  const reponse = texteBrut, l = await parCode(req, B);
   if (!l) return reponse('REFUS', 401);
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
-  const etat = { reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { photo: x.v >= 3, reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
@@ -48,6 +80,11 @@ export async function echanger(req, B, fond) {
   const o = await B.prepare("update ordres set statut = 'envoye' where id = (select id from ordres where compte = ?1 and statut = 'attente' and cree > ?2 order by cree limit 1) returning id, doc").bind(l.compte, t - VALIDE).first();
   const lignes = ['OK']; if (o) { const d = JSON.parse(o.doc); lignes[0] = ['ORDRE', o.id, d.symbole, d.sens, d.stop].join('|') }
   if (x.v >= 2) { const s = (await B.prepare('select ticket from suivis where compte = ? and courtier = ? limit 50').bind(l.compte, courtier).all()).results; if (s.length) lignes.push('SUIVRE|' + s.map(y => y.ticket).join(',')) }
+  if (x.v >= 3) {
+    const c = await B.prepare('select id, demande, statut, cree from captures where compte = ?').bind(l.compte).first();
+    if (c && c.cree < t - 3e5) await B.prepare('delete from captures where compte = ? and id = ?').bind(l.compte, c.id).run();
+    else if (c?.statut === 'attente' && c.cree > t - DEMANDE) { await B.prepare("update captures set statut = 'envoye' where compte = ? and id = ?").bind(l.compte, c.id).run(); lignes.push('PHOTO|' + c.id + '|' + c.demande) }
+  }
   return reponse(lignes.join('\n'));
 }
 // Le trade ouvert entre dans le journal, puis se clôture avec le vrai résultat du courtier

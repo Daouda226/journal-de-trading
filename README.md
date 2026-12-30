@@ -120,6 +120,7 @@ Les boutons **Acheter** et **Vendre** de l'application envoient une demande au s
 3. Glissez le programme sur un graphique. Remplissez `CodeLiaison` (créé dans **Réglages > MetaTrader 5**), `RisquePourcent` et `Symboles`, puis activez **Algo Trading**.
 
 - Un ordre n'est remis qu'une fois, dans les 15 secondes. Le risque se règle seulement dans MT5.
+- **Capturer MT5** (ordinateur, programme 1.30 ou plus) : le programme photographie le graphique de la devise et de l'unité choisies. Si ce graphique n'est pas ouvert, il en ouvre un le temps de la photo, avec les bandes et le RSI du plan.
 - Une donnée manquante (calendrier, historique, prix) compte comme une règle non respectée.
 - Le trade passé par l'application entre seul dans le journal, puis se clôture avec le résultat du courtier, frais compris, même si MT5 était fermé à ce moment-là. Les trades d'un compte démo sont marqués et ne comptent pas dans le Bilan, sauf case cochée.
 - **Test sur le passé** : dans MT5, **Affichage > Testeur de stratégie**, choisissez `JournalDeTrading`, un graphique M30 et un modèle « chaque tick ». Le programme prend alors les trades conformes au plan, avec un stop automatique (`TestStop`) que le plan ne précise pas. Réglez `TestDecalage` (avance du serveur sur GMT). Les annonces économiques sont ignorées : le testeur n'y a pas accès.

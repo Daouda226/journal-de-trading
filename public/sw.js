@@ -1,7 +1,7 @@
 // À chaque version : changer le numéro ici et dans les ?v= de index.html (tests/interface.py le vérifie)
 // Garde l'interface disponible hors connexion. Les données et photos ne passent jamais par ce cache.
-const CACHE = 'journal-v33';
-const BASE = ['/', '/app.js?v=33', '/backend.js?v=33', '/fichiers.js?v=33', '/manifest.webmanifest', '/icone-192.png'];
+const CACHE = 'journal-v34';
+const BASE = ['/', '/app.js?v=34', '/backend.js?v=34', '/fichiers.js?v=34', '/manifest.webmanifest', '/icone-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

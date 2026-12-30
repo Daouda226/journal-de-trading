@@ -16,7 +16,7 @@ try:
         g.click('#bIn'); g.wait_for_selector('#conds input')
         assert g.inner_text('#vCamB') == 'Capturer l’écran'
         g.evaluate("F=new DOMException('Permission denied','NotAllowedError')"); g.click('#vCamB'); g.wait_for_timeout(300)
-        assert g.is_enabled('#vCamB') and g.is_hidden('#vPrev') and 'bloque' not in g.inner_text('#cmpT')
+        assert g.is_enabled('#vCamB') and g.is_hidden('#vPrev') and 'Fenêtre introuvable' in g.inner_text('#cmpT')
         g.evaluate("F=new DOMException('Permission denied by system','NotAllowedError')"); g.click('#vCamB'); g.wait_for_timeout(300); assert 'Enregistrement de l’écran' in g.inner_text('#cmpT')
         g.evaluate('F=null'); g.click('#vCamB'); g.wait_for_selector('#vPrev', state='visible')
         def bonne(i):

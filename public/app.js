@@ -91,7 +91,26 @@ async function prendreV(file){
 function viderTrader(){resetCmp();vPhoto=null;voirV('');puces('conds',mesConds(),[])}
 // Sur ordinateur, « Prendre une photo » devient une capture d'écran chargée aussitôt
 const ordi=!!navigator.mediaDevices?.getDisplayMedia&&matchMedia('(hover:hover) and (pointer:fine)').matches&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-async function capturer(bouton,dire,charger){
+const COLLER=/Mac/i.test(navigator.platform)?'Fenêtre introuvable ? Appuyez sur Contrôle + Commande + Maj + 4, entourez le graphique, puis revenez ici et faites Commande + V.':'Fenêtre introuvable ? Appuyez sur Windows + Maj + S, entourez le graphique, puis revenez ici et faites Ctrl + V.';
+// Relié à MT5, le bouton demande la photo du graphique au programme MT5 : aucune fenêtre à choisir
+const mtPhotoOk=()=>ordi&&enLigne&&!!mt?.connecte&&!!mt.etat?.photo;
+let captureEnCours=false;
+function nomCapture(){if(ordi&&!captureEnCours)for(const i of['vCamB','bCam','bCam2']){const t=mtPhotoOk()?'Capturer MT5':'Capturer l’écran';if($(i).textContent!==t)$(i).textContent=t}}
+const ERRPH={mt5_absent:'MT5 ne répond plus. Ouvrez-le sur votre ordinateur avec le programme actif.',mt5_symbole:'Cette devise n’est pas dans le paramètre Symboles du programme MT5.',mt5_ancien:'Installez le nouveau programme MT5, depuis Réglages.',session:'Votre session a expiré. Reconnectez-vous.',reseau:'Connexion coupée. Réessayez.'};
+async function capturerMt(bouton,dire,charger,choix){
+  const qui=uid;if(captureEnCours)return;if(!choix.ut||!choix.symbole&&!choix.devise)return dire('Choisissez d’abord la devise et l’unité de temps.');
+  dire('');captureEnCours=true;for(const i of['vCamB','bCam','bCam2'])$(i).disabled=true;bouton.textContent='Photo en cours…';
+  try{
+    const{id}=await B.demanderPhotoMt5(choix),fin=Date.now()+50000;let r=null;
+    while(Date.now()<fin){await new Promise(ok=>setTimeout(ok,1000));if(uid!==qui)return;try{r=await B.lirePhotoMt5(id)}catch(e){if(e?.code!=='reseau')throw e;continue}if(r instanceof Blob||r.etat==='erreur')break}
+    if(r instanceof Blob)await charger(new File([r],'mt5.png',{type:'image/png'}));
+    else dire(r?.etat==='erreur'?r.raison+'.':'MT5 n’a pas envoyé la photo. Vérifiez que le programme est actif, puis réessayez.');
+  }catch(e){if(e?.code==='mt5_absent'&&mt)mt.connecte=false;dire(ERRPH[e?.code]||'La photo n’a pas abouti. Réessayez.')}
+  finally{captureEnCours=false;for(const i of['vCamB','bCam','bCam2'])$(i).disabled=false;nomCapture()}
+}
+const choixTrade=()=>({devise:$('actif').value,ut:$('ut').value});
+async function capturer(bouton,dire,charger,choix){
+  if(mtPhotoOk())return capturerMt(bouton,dire,charger,choix);
   let flux;dire('');bouton.disabled=true;
   try{
     const o={video:{displaySurface:'window',cursor:'never',width:{max:3840},height:{max:2400}},audio:false,selfBrowserSurface:'exclude',monitorTypeSurfaces:'include',surfaceSwitching:'exclude'};
@@ -107,8 +126,8 @@ async function capturer(bouton,dire,charger){
     const b=await new Promise(ok=>c.toBlob(ok,'image/png'));if(!b)throw Error('image');
     await charger(new File([b],'capture.png',{type:'image/png'}));
   }catch(e){
-    if(e?.name==='NotAllowedError'&&!/system/i.test(e.message))return;
-    dire(e?.name==='NotAllowedError'||e?.name==='NotFoundError'||e?.name==='NotReadableError'?'Votre ordinateur bloque la capture d’écran. Sur Mac : Réglages Système, Confidentialité et sécurité, Enregistrement de l’écran, activez votre navigateur, puis relancez-le.':'La capture n’a pas abouti. Réessayez, ou copiez une capture et collez-la ici.');
+    if(e?.name==='NotAllowedError'&&!/system/i.test(e.message))return dire(COLLER+(mt?.connecte&&!mt.etat?.photo?' Mieux : installez le nouveau programme MT5 (Réglages), et ce bouton prendra le graphique directement.':''));
+    dire(e?.name==='NotAllowedError'||e?.name==='NotFoundError'||e?.name==='NotReadableError'?'Votre ordinateur bloque la capture d’écran. Sur Mac : Réglages Système, Confidentialité et sécurité, Enregistrement de l’écran, activez votre navigateur, puis relancez-le. Ou : '+COLLER:'La capture n’a pas abouti. '+COLLER);
   }finally{flux?.getTracks().forEach(t=>t.stop());bouton.disabled=false}
 }
 if(ordi){
@@ -116,7 +135,7 @@ if(ordi){
   $('vDropT').querySelector('p').textContent='Capturez la fenêtre de votre graphique, choisissez une image, ou collez-la ici.';
   $('dropT').querySelector('p').firstChild.textContent='Obligatoire. Capturez la fenêtre de votre graphique, choisissez une image, ou collez-la ici.';
 }
-$('vCamB').onclick=()=>{if(ordi)return capturer($('vCamB'),t=>{$('cmpT').textContent=t;if(!t)gate()},prendreV);brouillon();$('vCam').click()};$('vPickB').onclick=()=>$('vPick').click();
+$('vCamB').onclick=()=>{if(ordi)return capturer($('vCamB'),t=>{$('cmpT').textContent=t;if(!t)gate()},prendreV,{devise:$('vActif').value,symbole:$('vActif').value?'':mtSym,ut:$('vUt').value});brouillon();$('vCam').click()};$('vPickB').onclick=()=>$('vPick').click();
 for(const i of['vCam','vPick'])$(i).onchange=e=>{prendreV(e.target.files[0]);e.target.value=''};
 $('vClr').onclick=()=>{resetCmp();vPhoto=null;voirV('')};
 $('vDrop').ondragover=e=>{e.preventDefault();$('vDrop').classList.add('on')};$('vDrop').ondragleave=()=>$('vDrop').classList.remove('on');
@@ -139,7 +158,7 @@ async function prendreSortie(file){
   if(!file)return;
   try{const b=await shrink(file);deconfirmer();photo2=b;photo2Id=null;if(prev2Url)URL.revokeObjectURL(prev2Url);prev2Url=URL.createObjectURL(b.grande);voirSortie(prev2Url)}catch{$('fMsg').textContent=illisible(file)}
 }
-$('bCam2').onclick=()=>ordi?capturer($('bCam2'),t=>$('fMsg').textContent=t,prendreSortie):$('cam2').click();$('bPick2').onclick=()=>$('pick2').click();
+$('bCam2').onclick=()=>ordi?capturer($('bCam2'),t=>$('fMsg').textContent=t,prendreSortie,choixTrade()):$('cam2').click();$('bPick2').onclick=()=>$('pick2').click();
 for(const i of['cam2','pick2'])$(i).onchange=e=>{prendreSortie(e.target.files[0]);e.target.value=''};
 $('bClr2').onclick=()=>{deconfirmer();photo2=photo2Id=null;voirSortie('')};
 const coches=i=>[...$(i).querySelectorAll('input:checked')].map(x=>x.value);
@@ -151,7 +170,7 @@ function voirCloture(){
 // Reprend les listes des réglages en gardant ce qui est déjà coché
 function voirListes(c=coches('conds'),e=coches('errs')){puces('conds',mesConds(),c);puces('errs',[...new Set([...mesErreurs(),...e])],e);voirCloture()}
 $('resu').addEventListener('change',voirCloture);
-$('bCam').onclick=()=>{if(ordi)return capturer($('bCam'),t=>$('fMsg').textContent=t,take);brouillon();$('cam').click()};$('bPick').onclick=()=>$('pick').click();
+$('bCam').onclick=()=>{if(ordi)return capturer($('bCam'),t=>$('fMsg').textContent=t,take,choixTrade());brouillon();$('cam').click()};$('bPick').onclick=()=>$('pick').click();
 for(const i of['cam','pick'])$(i).onchange=e=>{take(e.target.files[0]);e.target.value=''};
 $('bClr').onclick=()=>{oublier(true);photo=photoId=null;showPhoto('')};
 addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f&&!$('p-trade').hidden){e.preventDefault();take(f)}else if(f&&!$('p-trader').hidden){e.preventDefault();prendreV(f)}});
@@ -467,6 +486,7 @@ const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('c
 $('conds').addEventListener('change',()=>voirMt());
 async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;const n0=mt?.suivis;mt=x;mtLe=Date.now();if(n0!==undefined&&n0!==x.suivis)charger();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
 function voirMt(){
+  nomCapture();
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
   $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':e.blocage?'Ordres bloqués : '+e.blocage+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;

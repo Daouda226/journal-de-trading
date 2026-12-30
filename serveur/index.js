@@ -171,7 +171,7 @@ async function effacerCompte(env, id) {
   const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
   for (const p of l) await effacerPhoto(env, id, p);
   if (l.length === 12) return false;
-  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
+  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'captures where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
 
@@ -247,6 +247,7 @@ async function api(req, env, url, fond) {
   const m = req.method, [, , quoi, id, sous] = url.pathname.split('/'), B = env.BASE;
   // Programme MetaTrader 5 : identifié par son code de liaison, sans cookie
   if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B, fond) }
+  if (m === 'POST' && quoi === 'mt5' && id === 'image') { await preparer(B); return mt5.recevoirPhoto(req, B) }
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
   await preparer(B);
@@ -375,6 +376,8 @@ async function api(req, env, url, fond) {
     }
   }
   if (quoi === 'mt5') {
+    if (m === 'GET' && id === 'photo') return mt5.lirePhoto(B, moi, sous, Erreur);
+    if (m === 'POST' && id === 'photo') return json(await mt5.demanderPhoto(B, moi, await req.json().catch(() => null) || {}, Erreur));
     if (m === 'GET') return json(await mt5.vue(B, moi));
     if (m === 'POST' && id === 'lien') return json({ code: await mt5.lier(B, moi) });
     if (m === 'POST' && id === 'ordre') { 

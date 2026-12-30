@@ -16,7 +16,8 @@ template<class T> int ArraySize(Tab<T> &a) { return a.v.size(); }
 template<class T> int ArrayResize(Tab<T> &a, int n) { a.v.resize(n); return n; }
 template<class T> int ArrayCopy(Tab<T> &a, Tab<T> &b) { a.v = b.v; return a.v.size(); }
 template<class T> bool ArraySort(Tab<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
-enum { INIT_SUCCEEDED, INIT_PARAMETERS_INCORRECT, WHOLE_ARRAY = -1, CP_UTF8 = 65001, INVALID_HANDLE = -1, PRICE_CLOSE = 1, PERIOD_M30 = 30, PERIOD_H4 = 240 };
+enum { INIT_SUCCEEDED, INIT_PARAMETERS_INCORRECT, WHOLE_ARRAY = -1, CP_UTF8 = 65001, INVALID_HANDLE = -1, PRICE_CLOSE = 1, ALIGN_RIGHT = 2, FILE_READ = 1, FILE_BIN = 4, CHART_MODE = 0, CHART_CANDLES, CHART_AUTOSCROLL, CHART_SHIFT, CHART_SHOW_GRID, CHART_SCALE };
+enum ENUM_TIMEFRAMES { PERIOD_M1 = 1, PERIOD_M3 = 3, PERIOD_M5 = 5, PERIOD_M15 = 15, PERIOD_M30 = 30, PERIOD_H1 = 60, PERIOD_H2 = 120, PERIOD_H4 = 240, PERIOD_D1 = 1440, PERIOD_W1 = 10080 };
 enum { ACCOUNT_TRADE_MODE, ACCOUNT_TRADE_ALLOWED, ACCOUNT_TRADE_EXPERT, ACCOUNT_MARGIN_MODE, ACCOUNT_CURRENCY, ACCOUNT_EQUITY, ACCOUNT_BALANCE, ACCOUNT_MARGIN_FREE, TERMINAL_CONNECTED, TERMINAL_TRADE_ALLOWED, MQL_TRADE_ALLOWED, MQL_TESTER, ACCOUNT_LOGIN, ACCOUNT_SERVER };
 enum { ACCOUNT_TRADE_MODE_DEMO, ACCOUNT_TRADE_MODE_REAL = 2, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING = 2 };
 enum { SYMBOL_CURRENCY_BASE, SYMBOL_CURRENCY_PROFIT, SYMBOL_TRADE_MODE, SYMBOL_DIGITS, SYMBOL_POINT, SYMBOL_TRADE_STOPS_LEVEL, SYMBOL_TRADE_TICK_SIZE, SYMBOL_VOLUME_STEP, SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_TRADE_MODE_FULL = 4 };
@@ -40,6 +41,13 @@ namespace M {
   inline std::function<int(const string &, const string &, const string &, string &)> web;
   inline string enc(string s) { return s; }
 }
+// Graphiques : numéro, symbole, période
+namespace M { struct Graph { long id; string s; int p; int ind = 0; }; inline std::vector<Graph> graphs; inline long prochain = 100; inline string photo, fichier; inline int photographie = 0, pret = 1; inline bool photoOk = true; }
+inline long ChartFirst() { return M::graphs.empty() ? -1 : M::graphs[0].id; } inline long ChartNext(long g) { for (size_t i = 0; i + 1 < M::graphs.size(); i++) if (M::graphs[i].id == g) return M::graphs[i + 1].id; return -1; }
+inline M::Graph &GR(long g) { for (auto &x : M::graphs) if (x.id == g) return x; std::cerr << "graphique inconnu\n"; abort(); } inline string ChartSymbol(long g) { return GR(g).s; } inline ENUM_TIMEFRAMES ChartPeriod(long g) { return (ENUM_TIMEFRAMES)GR(g).p; }
+inline long ChartOpen(string s, ENUM_TIMEFRAMES p) { M::graphs.push_back({++M::prochain, s, p}); return M::prochain; } inline bool ChartClose(long g) { std::erase_if(M::graphs, [&](auto &x) { return x.id == g; }); return true; } inline bool ChartSetInteger(long g, int, long) { GR(g); return true; } inline void ChartRedraw(long) {} inline bool ChartIndicatorAdd(long g, int, int) { GR(g).ind++; return true; }
+inline int BarsCalculated(int) { return M::pret ? 100 : -1; } inline bool IndicatorRelease(int) { return true; } inline void Sleep(int) {} inline bool FileDelete(string) { M::fichier = ""; return true; }
+inline bool ChartScreenShot(long g, string, int, int, int) { M::photographie = GR(g).p; if (M::photoOk) M::fichier = M::photo; return M::photoOk; } inline int FileOpen(string, int) { return M::fichier.empty() ? -1 : 1; } inline void FileClose(int) {} inline uint FileReadArray(int, Tab<char> &r) { r.v.assign(M::fichier.begin(), M::fichier.end()); return r.v.size(); }
 inline int H(string s, int k) { M::handles.push_back({s, k}); return M::handles.size() - 1; }
 inline int iBands(string s, int p, int, int, double, int) { return H(s, p == PERIOD_H4 ? 0 : 1); } inline int iRSI(string s, int p, int, int) { return H(s, p == PERIOD_H4 ? 2 : 3); } inline int iATR(string s, int, int) { return H(s, 4); }
 // n valeurs à partir du décalage d ; la dernière du vecteur simulé est la bougie clôturée la plus récente (décalage 1)

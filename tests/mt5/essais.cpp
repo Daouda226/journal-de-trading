@@ -1,5 +1,7 @@
 #include "simulateur.h"
+#include <array>
 void Afficher(); void Garder(); bool DansHoraires(); void Echanger(); void Controler(ulong); void Executer(string, string, bool, double); bool EnTest(); void Tester(); datetime HeureGmt(); bool MarcheOuvert(string); string Verifier(int, bool); string ToutBon(); double StopTest(int, bool); bool Lire(int, int, int, Tab<double> &);
+void PreparerPhoto(string, string, string); void ContinuerPhoto(); void FinirPhoto(); void Photographier(long); void EnvoyerErreur(string); void Transmettre(string, Tab<char> &); bool LirePeriode(string, ENUM_TIMEFRAMES &);
 #include "programme.inc"
 int faits = 0;
 bool FILE_EXISTE(const char *f) { FILE *x = fopen(f, "r"); if (x) fclose(x); return x; }
@@ -51,11 +53,20 @@ int main(int argc, char **argv) {
   VRAI(garde(true, 0, 0, 1, 1.09, false) == 1); VRAI(M::positions[0].t == 501); VRAI(garde(true, 0, 0, 1, 0, true) == 1); VRAI(garde(true, 0, 0, 1, 1.09, true) == 2);
   VRAI(garde(false, 0, 0, 1, 0, false) == 2); VRAI(garde(true, MAGIQUE, 0, 1, 0, false) == 2); VRAI(garde(true, 0, 1, 1, 0, false) == 2); VRAI(garde(true, 0, 0, 600, 0, false) == 2); VRAI(garde(true, 555, 0, 1, 0, false, 3) == 2);
   neuf(); GardienActif = M::reel = true; M::positions.push_back({500, "EURUSD", 0, .1, 0, 0}); Controler(500); VRAI(M::positions.size() == 1);
+  // Photo : graphique déjà ouvert, puis graphique ouvert exprès et refermé
+  { std::vector<std::array<string, 3>> recu; M::web = [&](const string &u, const string &h, const string &d, string &) { recu.push_back({u, h, d}); return 200; }; M::photo = "\x89PNG" + string(5000, 'x');
+    auto quel = [&](const char *t) { return recu.back()[1].find(t) != string::npos; };
+    neuf(); M::graphs = {{1, "EURUSD", 240}, {2, "GBPUSD", 30}, {3, "EURUSD", 30}}; PreparerPhoto("p1", "EURUSD", "M30"); VRAI(recu.size() == 1 && quel("image/png") && quel("X-Photo: p1") && recu[0][2] == M::photo && M::photographie == 30 && M::graphs.size() == 3 && photoId == "" && M::fichier == "");
+    PreparerPhoto("p2", "EURUSD", "H1"); VRAI(recu.size() == 1 && M::graphs.size() == 4 && M::graphs[3].ind == 2 && photoId == "p2"); M::pret = 0; ContinuerPhoto(); VRAI(recu.size() == 1); M::pret = 1; ContinuerPhoto(); VRAI(recu.size() == 2 && quel("X-Photo: p2") && M::photographie == 60 && M::graphs.size() == 3);
+    M::pret = 0; PreparerPhoto("p3", "EURUSD", "D1"); for (int i = 0; i < 5; i++) ContinuerPhoto(); VRAI(recu.size() == 3 && quel("text/plain") && M::graphs.size() == 3); M::pret = 1;
+    PreparerPhoto("p4", "GBPUSD", "M30"); VRAI(quel("text/plain")); PreparerPhoto("p5", "EURUSD", "M7"); VRAI(quel("text/plain")); M::photoOk = false; PreparerPhoto("p6", "EURUSD", "M30"); VRAI(quel("text/plain") && quel("p6")); M::photoOk = true;
+    PreparerPhoto("p7", "EURUSD", "W1"); OnDeinit(0); VRAI(M::graphs.size() == 3 && recu.size() == 6); M::web = nullptr; M::graphs.clear(); }
   std::cout << "Programme MT5 (simulation) : " << faits << " vérifications réussies\n";
   // Bout en bout avec le vrai serveur : essais <adresse> <code> <secondes>
   if (argc > 3) {
     neuf(); M::maintenant = time(nullptr) / 60 * 60; M::annonces = {{"USD", {TimeTradeServer() + 1200, 3}}}; annoncesVues = 0; HeureDebut = 0; HeureFin = 24; MinutesAnnonce = 5; GardienActif = false; AdresseSite = argv[1]; CodeLiaison = argv[2];
-    M::web = [](const string &u, const string &h, const string &d, string &r) { FILE *f = fopen("/tmp/mt5-envoi", "w"); fwrite(d.data(), 1, d.size(), f); fclose(f); string e = h.substr(0, h.find("\r\n")), a = h.substr(h.find("\r\n") + 2); a = a.substr(0, a.find("\r\n")); string c = "curl -s --noproxy localhost -w '%{http_code}' -H '" + e + "' -H '" + a + "' --data-binary @/tmp/mt5-envoi " + u; FILE *p = popen(c.c_str(), "r"); char b[999]; size_t n; while ((n = fread(b, 1, 999, p))) r.append(b, n); pclose(p); int code = r.size() >= 3 ? atoi(r.substr(r.size() - 3).c_str()) : 0; r.resize(r.size() >= 3 ? r.size() - 3 : 0); return code ? code : -1; };
+    M::web = [](const string &u, const string &h, const string &d, string &r) { FILE *f = fopen("/tmp/mt5-envoi", "w"); fwrite(d.data(), 1, d.size(), f); fclose(f); string c = "curl -s --noproxy localhost -w '%{http_code}'"; for (size_t i = 0, j; (j = h.find("\r\n", i)) != string::npos; i = j + 2) c += " -H '" + h.substr(i, j - i) + "'"; c += " --data-binary @/tmp/mt5-envoi " + u; FILE *p = popen(c.c_str(), "r"); char b[999]; size_t n; while ((n = fread(b, 1, 999, p))) r.append(b, n); pclose(p); int code = r.size() >= 3 ? atoi(r.substr(r.size() - 3).c_str()) : 0; r.resize(r.size() >= 3 ? r.size() - 3 : 0); return code ? code : -1; };
+    if (FILE *f = fopen("/tmp/mt5-photo.png", "rb")) { char b[4096]; size_t n; M::photo = ""; while ((n = fread(b, 1, 4096, f))) M::photo.append(b, n); fclose(f); }
     for (int i = 0; i < atoi(argv[3]) * 2; i++) { OnTimer(); if (i == 0) std::cout << message << std::endl; M::maintenant = time(nullptr); if (M::positions.size() && FILE_EXISTE("/tmp/mt5-fermer")) { M::histoire.push_back({M::positions[0].t, 1, 31.2, -.7, M::positions[0].lots, TimeTradeServer()}); M::positions.clear(); M::symboles["EURUSD"].r30 = {70}; std::remove("/tmp/mt5-fermer"); } std::system("sleep 0.5"); }
   }
 }

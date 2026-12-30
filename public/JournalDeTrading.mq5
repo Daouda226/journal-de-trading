@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.20"
+#property version   "1.30"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -50,6 +50,15 @@ ulong aControler[];         // positions manuelles a controler par le gardien
 datetime derniere[];        // test : derniere bougie M30 traitee
 ulong suivis[];             // positions que le journal veut voir cloturees
 
+#define FICHIER_PHOTO "journal-photo.png"
+string photoId="";          // photo du graphique demandee par l'application
+string photoSymbole="";
+ENUM_TIMEFRAMES photoPeriode=PERIOD_M30;
+long photoGraphique=0;      // graphique ouvert expres, a refermer
+int photoBandes=INVALID_HANDLE;
+int photoRsi=INVALID_HANDLE;
+int photoAttente=0;
+
 //+------------------------------------------------------------------+
 int OnInit()
   {
@@ -86,6 +95,7 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   FinirPhoto();
    Comment("");
   }
 
@@ -100,8 +110,10 @@ void OnTimer()
    if(EnTest())
       return;
    Garder();
-   // Hors des horaires du plan, un echange toutes les 20 secondes suffit
-   if(!DansHoraires() && resultats=="" && TimeLocal()-dernierEchange<20)
+   if(photoId!="")
+      ContinuerPhoto();
+   // Hors des horaires du plan, un echange toutes les 6 secondes suffit
+   if(!DansHoraires() && resultats=="" && TimeLocal()-dernierEchange<6)
       return;
    Echanger();
    Afficher();
@@ -434,7 +446,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\"}";
      }
-   string debut="{\"v\":2,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":3,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -486,6 +498,158 @@ void Echanger()
       Executer(champs[1],champs[2],champs[3]=="achat",StringToDouble(champs[4]));
       dernierEchange=0; // renvoie le compte rendu au prochain passage
      }
+   // PHOTO|id|symbole|unite de temps
+   for(int i=1; i<nb; i++)
+      if(StringSplit(lignes[i],'|',champs)==4 && champs[0]=="PHOTO")
+         PreparerPhoto(champs[1],champs[2],champs[3]);
+  }
+
+//+------------------------------------------------------------------+
+//| Photo du graphique, demandee par l'application                   |
+//+------------------------------------------------------------------+
+bool LirePeriode(string t,ENUM_TIMEFRAMES &p)
+  {
+   if(t=="M1")
+      p=PERIOD_M1;
+   else if(t=="M3")
+      p=PERIOD_M3;
+   else if(t=="M5")
+      p=PERIOD_M5;
+   else if(t=="M15")
+      p=PERIOD_M15;
+   else if(t=="M30")
+      p=PERIOD_M30;
+   else if(t=="H1")
+      p=PERIOD_H1;
+   else if(t=="H2")
+      p=PERIOD_H2;
+   else if(t=="H4")
+      p=PERIOD_H4;
+   else if(t=="D1")
+      p=PERIOD_D1;
+   else if(t=="W1")
+      p=PERIOD_W1;
+   else
+      return(false);
+   return(true);
+  }
+
+void PreparerPhoto(string id,string symbole,string unite)
+  {
+   FinirPhoto();
+   photoId=id;
+   photoSymbole=symbole;
+   bool connu=false;
+   for(int j=0; j<ArraySize(noms); j++)
+      if(noms[j]==symbole)
+         connu=true;
+   if(!connu || !LirePeriode(unite,photoPeriode))
+     {
+      EnvoyerErreur("Symbole ou unite de temps inconnu");
+      return;
+     }
+   // Un graphique deja ouvert, avec vos indicateurs et vos traces, passe en premier
+   long g=ChartFirst();
+   while(g>=0)
+     {
+      if(ChartSymbol(g)==photoSymbole && ChartPeriod(g)==photoPeriode)
+        {
+         Photographier(g);
+         return;
+        }
+      g=ChartNext(g);
+     }
+   // Sinon un graphique est ouvert le temps de la photo, avec les bandes et le RSI du plan
+   photoGraphique=ChartOpen(photoSymbole,photoPeriode);
+   if(photoGraphique<=0)
+     {
+      EnvoyerErreur("MT5 n'a pas pu ouvrir le graphique");
+      return;
+     }
+   ChartSetInteger(photoGraphique,CHART_MODE,CHART_CANDLES);
+   ChartSetInteger(photoGraphique,CHART_AUTOSCROLL,true);
+   ChartSetInteger(photoGraphique,CHART_SHIFT,true);
+   ChartSetInteger(photoGraphique,CHART_SHOW_GRID,false);
+   ChartSetInteger(photoGraphique,CHART_SCALE,3);
+   photoBandes=iBands(photoSymbole,photoPeriode,PeriodeBandes,0,EcartBandes,PRICE_CLOSE);
+   photoRsi=iRSI(photoSymbole,photoPeriode,PeriodeRSI,PRICE_CLOSE);
+   ChartIndicatorAdd(photoGraphique,0,photoBandes);
+   ChartIndicatorAdd(photoGraphique,1,photoRsi);
+   ChartRedraw(photoGraphique);
+   photoAttente=0;
+  }
+
+// Laisse au graphique le temps de charger ses bougies, 15 secondes au plus
+void ContinuerPhoto()
+  {
+   photoAttente++;
+   bool pret=(BarsCalculated(photoBandes)>PeriodeBandes && BarsCalculated(photoRsi)>PeriodeRSI);
+   if(!pret && photoAttente<5)
+      return;
+   if(!pret)
+      EnvoyerErreur("MT5 n'a pas fini de charger ce graphique. Reessayez");
+   else
+      Photographier(photoGraphique);
+  }
+
+void Photographier(long g)
+  {
+   char image[];
+   Comment(""); // le texte du programme ne doit pas etre sur la photo
+   ChartRedraw(g);
+   Sleep(300);
+   FileDelete(FICHIER_PHOTO);
+   bool ok=ChartScreenShot(g,FICHIER_PHOTO,1280,720,ALIGN_RIGHT);
+   int taille=0;
+   for(int i=0; ok && i<15 && taille<1000; i++)
+     {
+      Sleep(200);
+      int f=FileOpen(FICHIER_PHOTO,FILE_READ|FILE_BIN);
+      if(f==INVALID_HANDLE)
+         continue;
+      taille=(int)FileReadArray(f,image);
+      FileClose(f);
+     }
+   FileDelete(FICHIER_PHOTO);
+   if(taille<1000)
+     {
+      EnvoyerErreur("MT5 n'a pas pu photographier le graphique");
+      return;
+     }
+   Transmettre("image/png",image);
+  }
+
+void EnvoyerErreur(string texte)
+  {
+   char envoi[];
+   int n=StringToCharArray(texte,envoi,0,WHOLE_ARRAY,CP_UTF8);
+   ArrayResize(envoi,n-1);
+   Print("Journal, photo : ",texte);
+   Transmettre("text/plain",envoi);
+  }
+
+void Transmettre(string type,char &envoi[])
+  {
+   char recu[];
+   string entetes;
+   int code=WebRequest("POST",AdresseSite+"/api/mt5/image","Content-Type: "+type+"\r\nAuthorization: Bearer "+CodeLiaison+"\r\nX-Photo: "+photoId+"\r\n",15000,envoi,recu,entetes);
+   if(code!=200)
+      Print("Journal, photo : le site repond ",IntegerToString(code));
+   FinirPhoto();
+  }
+
+void FinirPhoto()
+  {
+   photoId="";
+   if(photoGraphique>0)
+      ChartClose(photoGraphique);
+   if(photoBandes!=INVALID_HANDLE)
+      IndicatorRelease(photoBandes);
+   if(photoRsi!=INVALID_HANDLE)
+      IndicatorRelease(photoRsi);
+   photoGraphique=0;
+   photoBandes=INVALID_HANDLE;
+   photoRsi=INVALID_HANDLE;
   }
 
 

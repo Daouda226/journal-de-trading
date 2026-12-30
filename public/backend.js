@@ -38,6 +38,13 @@ window.Backend = (() => {
     lierMt5: () => appel('POST', 'mt5/lien'),
     delierMt5: () => appel('DELETE', 'mt5'),
     ordreMt5: (o, compte) => appel('POST', 'mt5/ordre', o, { compte }),
+    demanderPhotoMt5: x => appel('POST', 'mt5/photo', x),
+    // L'image si elle est prête, sinon { etat: 'attente' } ou { etat: 'erreur', raison }
+    async lirePhotoMt5(id) {
+      const r = await fetch('/api/mt5/photo/' + id, { credentials: 'same-origin' }).catch(() => { throw { code: 'reseau' } });
+      if (r.ok && r.headers.get('Content-Type') === 'image/png') return r.blob();
+      const j = await r.json().catch(() => null); if (!r.ok || !j) throw { code: j?.erreur || 'inconnu' }; return j;
+    },
     annonces: () => appel('GET', 'annonces'),
     cleAnnonces: cle => appel('PUT', 'annonces', { cle }),
     supprimerAnnonces: () => appel('DELETE', 'annonces'),
