@@ -16,6 +16,9 @@ Image.effect_noise((4200, 3100), 90).convert('RGB').save(SORTIE / 'enorme.png')
 (SORTIE / 'c.heic').write_bytes(b'\0\0\0\x18ftypheic' + b'\0' * 200)
 etat = lambda q='': json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(U + '/_test' + q))
 erreurs = []
+import re
+PUB = ICI.parent / 'public'; V = re.search(r'journal-v(\d+)', (PUB / 'sw.js').read_text()).group(1)
+assert re.findall(r'\?v=(\d+)', (PUB / 'index.html').read_text() + (PUB / 'sw.js').read_text()) == [V] * 6, 'numéros de version différents : un navigateur pourrait garder un ancien fichier'
 def attendre(g, js): # la politique de sécurité de la page interdit wait_for_function
     for _ in range(100):
         if g.evaluate(js): return

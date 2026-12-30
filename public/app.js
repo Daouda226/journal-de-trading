@@ -64,7 +64,7 @@ async function encoder(im,max,limite){
   }
   throw Error('image');
 }
-async function shrink(file){const im=await decoder(file),g=await encoder(im,2560,1e6);petite=await encoder(im,1200,12e4);if(petite.type!==g.type)throw Error('image');return{grande:g,petite}}
+async function shrink(file){const im=await decoder(file),g=await encoder(im,2560,1e6),petite=await encoder(im,1200,12e4);if(petite.type!==g.type)throw Error('image');return{grande:g,petite}}
 function showPhoto(u){if(u)$('drop').classList.remove('on');$('prev').hidden=!u;$('dropT').hidden=!!u;$('bClr').hidden=!u;if(u)$('prev').src=u;else $('prev').removeAttribute('src');gate()}
 let confirme=false;
 const deconfirmer=()=>{if(!confirme)return;confirme=false;$('bSave').textContent=edit?'Enregistrer les changements':'Enregistrer le trade';$('fMsg').textContent=''};
