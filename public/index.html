@@ -114,7 +114,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <div class="triD"><fieldset class="puces" id="conds" hidden><legend>À vérifier avant d’entrer</legend><div></div></fieldset>
 <div id="mt" hidden><div class="mh"><h2>Trader avec MT5</h2><span class="pill" id="mtC"></span></div><p class="mute" id="mtE" role="status"></p>
 <div id="mtB"><div class="row seg" id="mtS" role="group" aria-label="Marché"></div><table id="mtT"><thead><tr><th scope="col">Votre plan</th><th scope="col">Achat</th><th scope="col">Vente</th></tr></thead><tbody></tbody></table>
-<label style="max-width:260px;margin-top:14px">Prix du stop<input id="mtP" inputmode="decimal" placeholder="Obligatoire" autocomplete="off"></label><p class="mute" id="mtI" style="margin-top:6px"></p>
+<label style="max-width:260px;margin-top:14px">Prix du stop<input id="mtP" inputmode="decimal" placeholder="Obligatoire" autocomplete="off"></label><button type="button" id="mtPl" style="margin-top:8px" hidden></button><p class="mute" id="mtI" style="margin-top:6px"></p>
 <p id="mtR" class="loss" style="margin-top:10px" hidden></p>
 <div class="row" id="mtO"><button id="mtA" data-sens="achat" disabled>Acheter</button><button id="mtV" data-sens="vente" disabled>Vendre</button></div></div><p id="mtM" role="status" style="margin-top:10px"></p></div>
 <div class="goB"><button type="button" id="vGo" disabled>Enregistrer dans mes trades</button><p class="mute" style="margin-top:6px">Reprend la photo, la devise, l’avis et les conditions cochées.</p></div></div></div></section>
@@ -228,7 +228,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <label>Erreurs à suivre, une par ligne (15 au plus)<textarea id="d-err" rows="6"></textarea></label>
 <section class="row full" style="padding-block:0;margin:0;align-items:center"><button class="main" id="d-ok" disabled>Enregistrer</button><span class="mute" id="d-msg" role="status"></span></section></form></div>
 <div class="rules" id="x-bloc"><h3>MetaTrader 5</h3><p class="mute">Acheter et vendre depuis l’application, seulement quand votre plan est respecté. MT5 doit rester ouvert sur un ordinateur. Votre mot de passe de courtier n’est jamais demandé.</p>
-<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 1.30 prend aussi la photo de votre graphique.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
+<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 1.40 suit votre plan révisé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
 <section class="row" style="padding-block:0"><button class="main" id="x-lier">Créer un code de liaison</button><button id="x-copier" hidden>Copier le code</button><button id="x-delier" hidden>Couper la liaison</button></section><code id="x-code" hidden></code><p class="mute" id="x-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules" id="p-bloc"><h3>Notifications</h3><p class="mute">Votre téléphone vous prévient quand le plan est respecté, 30 minutes avant une annonce importante, et quand MT5 clôture un trade. L’application peut être fermée.</p>
 <section class="row" style="padding-block:0"><button class="main" id="p-ok">Activer sur cet appareil</button><button id="p-essai" hidden>Envoyer un essai</button><button id="p-non" hidden>Désactiver</button></section><p class="mute" id="p-msg" role="status" style="margin-top:8px"></p></div>
@@ -265,7 +265,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=38"></script>
-<script src="fichiers.js?v=38"></script>
-<script src="app.js?v=38"></script>
+<script src="backend.js?v=39"></script>
+<script src="fichiers.js?v=39"></script>
+<script src="app.js?v=39"></script>
 </body></html>

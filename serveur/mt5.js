@@ -62,13 +62,13 @@ export async function echanger(req, B, fond) {
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
-  const etat = { photo: x.v >= 3, reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { photo: x.v >= 3, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
-    symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v) })) };
+    symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
   // Le plan vient d'être respecté sur un marché : une notification par bougie de 30 minutes
   const avant = l.etat ? JSON.parse(l.etat).symboles : [], plein = '1'.repeat(REGLES);
-  for (const s of etat.symboles) for (const [k, nom] of [['a', 'achat'], ['v', 'vente']]) if (s[k] === plein && avant.find(y => y.s === s.s)?.[k] !== plein)
+  if (etat.plan) for (const s of etat.symboles) for (const [k, nom] of [['a', 'achat'], ['v', 'vente']]) if (s[k] === plein && avant.find(y => y.s === s.s)?.[k] !== plein)
     fond(notifier(B, l.compte, `plan:${s.n}:${k}:${Math.floor(t / 18e5)}`, `Plan respecté : ${s.n}, ${nom}`, 'Ouvrez Trader et vérifiez vos conditions avant d’entrer.'));
   const courtier = texte(x.c, 20);
   for (const r of (Array.isArray(x.resultats) ? x.resultats : []).slice(0, 10)) {
@@ -128,6 +128,7 @@ export async function vue(B, compte) {
 export async function commander(B, compte, x, journal, Erreur) {
   const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null;
   if (!e || !frais(l, e)) throw new Erreur('mt5_absent', 409);
+  if (!e.plan) throw new Erreur('mt5_ancien', 409); // ce programme vérifie encore l'ancien plan
   if (e.blocage) throw new Erreur('mt5_bloque', 409);
   const s = e.symboles.find(s => s.s === x.symbole);
   if (!s || !['achat', 'vente'].includes(x.sens) || !(typeof x.stop === 'number' && x.stop > 0 && x.stop < 1e7) || !/^[0-9a-f-]{36}$/.test(x.id || '')) throw new Erreur('requete');

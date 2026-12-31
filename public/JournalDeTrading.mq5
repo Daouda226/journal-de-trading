@@ -4,19 +4,22 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.30"
+#property version   "1.40"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
 input string CodeLiaison="";              // Code de liaison (application, Reglages)
 input string Symboles="EURUSD,GBPUSD,USDCHF,GOLD"; // Symboles, comme dans MT5
-input double RisquePourcent=0;            // Risque par trade en % (obligatoire, 10 au plus)
+input double RisquePourcent=0;            // Risque par trade en % (obligatoire, 2 au plus)
 input double GainMinimum=2.0;             // Objectif : nombre de fois le risque
 input bool   AutoriserCompteReel=false;   // Autoriser le compte reel
 input bool   GardienActif=false;          // Gardien : fermer les trades manuels hors plan
 input int    HeureDebut=7;                // Debut (heure GMT)
 input int    HeureFin=14;                 // Fin (heure GMT)
 input int    MinutesAnnonce=30;           // Minutes sans trade avant une annonce importante
+input int    MinutesApres=30;             // Minutes sans trade apres une annonce importante
+input int    PertesParJour=2;             // Arret apres ce nombre de pertes dans la journee
+input int    PertesParSemaine=3;          // Arret apres ce nombre de pertes dans la semaine
 input int    PeriodeRSI=34;               // RSI : periode
 input int    PeriodeBandes=20;            // Bollinger : periode
 input double EcartBandes=2.0;             // Bollinger : ecart
@@ -24,11 +27,15 @@ input int    BougiesResserrees=5;         // Bougies resserrees avant la cassure
 input double SeuilResserrement=25;        // Resserre : parmi les x % les plus faibles
 input int    BougiesComparees=100;        // ... des y dernieres bougies
 input int    PeriodeATR=14;               // Volatilite : periode ATR
+input int    BougiesPente=5;              // H4 : pente de la bande du milieu, sur x bougies
+input double PenteMinimum=0.25;           // H4 : pente minimum, en part de l'ATR H4
+input double CorpsMinimum=0.5;            // Cassure : corps minimum, en part de la bougie
+input double MargeStop=0.1;               // Stop : marge, en part de l'ATR M30
 input int    TestDecalage=2;              // Test sur le passe : avance du serveur sur GMT (heures)
-input int    TestStop=1;                  // Test : stop 1 = extreme depuis le resserrement, 2 = bande du milieu
+input int    TestStop=1;                  // Test : stop 1 = celui du plan, 2 = bande du milieu
 
 #define MAGIQUE 34300714
-// Ordre des verifications : tendance, cassure, resserrement, RSI, horaires, annonces, volatilite, marche ouvert, pas de position
+// Ordre des verifications : tendance, cassure, resserrement, RSI, horaires, annonces, volatilite et corps, marche ouvert, limites
 #define REGLES 9
 
 string noms[];
@@ -37,10 +44,13 @@ int hRsiH4[];
 int hBandesM30[];
 int hRsiM30[];
 int hAtr[];
+int hAtrH4[];
 CTrade trade;
 string resultats="";       // comptes rendus pas encore recus par le site
 string message="Demarrage";
 datetime dernierEchange=0;
+datetime pauseVue=0;
+string pause="";           // limite de pertes atteinte
 datetime calendrierVu=0;
 bool calendrierOk=false;
 datetime annoncesVues=0;
@@ -68,6 +78,7 @@ int OnInit()
    ArrayResize(hBandesM30,n);
    ArrayResize(hRsiM30,n);
    ArrayResize(hAtr,n);
+   ArrayResize(hAtrH4,n);
    ArrayResize(derniere,n);
    for(int i=0; i<n; i++)
      {
@@ -84,6 +95,7 @@ int OnInit()
       hBandesM30[i]=iBands(noms[i],PERIOD_M30,PeriodeBandes,0,EcartBandes,PRICE_CLOSE);
       hRsiM30[i]=iRSI(noms[i],PERIOD_M30,PeriodeRSI,PRICE_CLOSE);
       hAtr[i]=iATR(noms[i],PERIOD_M30,PeriodeATR);
+      hAtrH4[i]=iATR(noms[i],PERIOD_H4,PeriodeATR);
      }
    trade.SetExpertMagicNumber(MAGIQUE);
    trade.SetDeviationInPoints(20);
@@ -156,20 +168,29 @@ void Tester()
      }
   }
 
-// Stop du test. Votre plan ne dit pas ou le placer : c'est une hypothese a choisir.
 double StopTest(int i,bool achat)
   {
    double r[];
    if(TestStop==2)
       return(Lire(hBandesM30[i],0,1,r) ? r[0] : 0);
+   return(StopPlan(i,achat));
+  }
+
+// Stop du plan : au-dela des bougies resserrees et de la cassure, avec une marge. 0 si inconnu.
+double StopPlan(int i,bool achat)
+  {
+   double r[],atr[];
+   MqlTick k;
    int n=BougiesResserrees+1;
    int lus=achat ? CopyLow(noms[i],PERIOD_M30,1,n,r) : CopyHigh(noms[i],PERIOD_M30,1,n,r);
-   if(lus!=n)
+   if(lus!=n || !Lire(hAtr[i],0,1,atr) || !SymbolInfoTick(noms[i],k))
       return(0);
    double x=r[0];
    for(int j=1; j<n; j++)
       x=achat ? MathMin(x,r[j]) : MathMax(x,r[j]);
-   return(x);
+   // Une vente se ferme au prix Ask : on ajoute le spread
+   x=achat ? x-MargeStop*atr[0] : x+MargeStop*atr[0]+(k.ask-k.bid);
+   return(NormalizeDouble(x,(int)SymbolInfoInteger(noms[i],SYMBOL_DIGITS)));
   }
 
 //+------------------------------------------------------------------+
@@ -183,10 +204,10 @@ bool CompteReel()
 // Vide si les ordres sont permis, sinon la raison
 string Blocage()
   {
-   if(RisquePourcent<=0 || RisquePourcent>10)
-      return("Indiquez RisquePourcent dans MT5 (10 au plus)");
-   if(GainMinimum<1)
-      return("GainMinimum doit valoir au moins 1");
+   if(RisquePourcent<=0 || RisquePourcent>2)
+      return("Votre plan : mettez RisquePourcent a 2 au plus dans MT5");
+   if(GainMinimum<2)
+      return("Votre plan : mettez GainMinimum a 2 au moins dans MT5");
    if(EnTest())
       return("");
    if(CompteReel() && !AutoriserCompteReel)
@@ -216,7 +237,7 @@ bool Lire(int handle,int tampon,int n,double &r[])
    return(handle!=INVALID_HANDLE && CopyBuffer(handle,tampon,1,n,r)==n);
   }
 
-// Vrai seulement si le calendrier repond et ne contient aucune annonce importante proche
+// Vrai seulement si le calendrier repond et ne contient aucune annonce importante proche, avant ou apres
 bool SansAnnonce(string symbole)
   {
    if(EnTest())
@@ -239,7 +260,7 @@ bool SansAnnonce(string symbole)
       if(StringLen(monnaies[k])!=3 || StringSubstr(monnaies[k],0,1)=="X")
          continue;
       ResetLastError();
-      int n=CalendarValueHistory(v,t-60,t+MinutesAnnonce*60+60,NULL,monnaies[k]);
+      int n=CalendarValueHistory(v,t-MinutesApres*60-60,t+MinutesAnnonce*60+60,NULL,monnaies[k]);
       if(n<0)
          return(false);
       for(int j=0; j<n; j++)
@@ -262,12 +283,90 @@ bool MarcheOuvert(string symbole)
    return(TimeTradeServer()-k.time<120 && SymbolInfoInteger(symbole,SYMBOL_TRADE_MODE)==SYMBOL_TRADE_MODE_FULL);
   }
 
-bool PositionOuverte(string symbole)
+bool EstOr(string symbole)
   {
+   return(StringFind(symbole,"GOLD")>=0 || StringFind(symbole,"XAU")>=0);
+  }
+
+// Au plus une paire de devises a la fois, et deux trades en tout avec l'or. sauf : position a ne pas compter.
+bool PlaceLibre(string symbole,ulong sauf)
+  {
+   int total=0;
    for(int i=PositionsTotal()-1; i>=0; i--)
-      if(PositionGetSymbol(i)==symbole)
-         return(true);
-   return(false);
+     {
+      string s=PositionGetSymbol(i);
+      if(s=="")
+         return(false);
+      if(sauf>0 && (ulong)PositionGetInteger(POSITION_TICKET)==sauf)
+         continue;
+      if(s==symbole || (!EstOr(s) && !EstOr(symbole)))
+         return(false);
+      total++;
+     }
+   return(total<2);
+  }
+
+// Vide si les limites de pertes ne sont pas atteintes, sinon la raison. Jours et semaines en heure GMT.
+string Pause()
+  {
+   datetime t=HeureGmt();
+   if(pauseVue==t && t>0)
+      return(pause);
+   pauseVue=t;
+   pause="Historique des trades illisible";
+   MqlDateTime m;
+   TimeToStruct(t,m);
+   long decalage=EnTest() ? TestDecalage*3600 : Decalage();
+   long jour=(long)t-(long)t%86400;
+   long semaine=jour-((m.day_of_week+6)%7)*86400;
+   if(!HistorySelect((datetime)(semaine+decalage),(datetime)((long)t+decalage+86400)))
+      return(pause);
+   ulong ids[];
+   double gains[];
+   long fins[];
+   int n=0;
+   for(int i=0; i<HistoryDealsTotal(); i++)
+     {
+      ulong d=HistoryDealGetTicket(i);
+      long type=HistoryDealGetInteger(d,DEAL_TYPE);
+      ulong id=(ulong)HistoryDealGetInteger(d,DEAL_POSITION_ID);
+      if(id==0 || (type!=DEAL_TYPE_BUY && type!=DEAL_TYPE_SELL))
+         continue;
+      int p=-1;
+      for(int j=0; j<n; j++)
+         if(ids[j]==id)
+            p=j;
+      if(p<0)
+        {
+         p=n;
+         n++;
+         ArrayResize(ids,n);
+         ArrayResize(gains,n);
+         ArrayResize(fins,n);
+         ids[p]=id;
+         gains[p]=0;
+         fins[p]=0;
+        }
+      gains[p]+=HistoryDealGetDouble(d,DEAL_PROFIT)+HistoryDealGetDouble(d,DEAL_SWAP)+HistoryDealGetDouble(d,DEAL_COMMISSION)+HistoryDealGetDouble(d,DEAL_FEE);
+      if(HistoryDealGetInteger(d,DEAL_ENTRY)!=DEAL_ENTRY_IN)
+         fins[p]=HistoryDealGetInteger(d,DEAL_TIME);
+     }
+   int perdusJour=0;
+   int perdusSemaine=0;
+   for(int j=0; j<n; j++)
+     {
+      if(fins[j]==0 || gains[j]>=0 || PositionSelectByTicket(ids[j]))
+         continue;
+      perdusSemaine++;
+      if(fins[j]>=jour+decalage)
+         perdusJour++;
+     }
+   pause="";
+   if(perdusSemaine>=PertesParSemaine)
+      pause=IntegerToString(perdusSemaine)+" pertes cette semaine : arret jusqu'a lundi";
+   else if(perdusJour>=PertesParJour)
+      pause=IntegerToString(perdusJour)+" pertes aujourd'hui : arret jusqu'a demain";
+   return(pause);
   }
 
 string Bit(bool x)
@@ -279,12 +378,16 @@ string Bit(bool x)
 string Verifier(int i,bool achat)
   {
    string s=noms[i];
-   double haut4[],bas4[],rsi4[],clo4[];
-   double haut[],bas[],mil[],rsi[],clo[],hi[],lo[],atr[];
+   double mil4[],atr4[],rsi4[],clo4[];
+   double haut[],bas[],mil[],rsi[],clo[],ouv[],hi[],lo[],atr[];
    bool tendance=false,cassure=false,resserre=false,force=false,volatil=false;
-   // H4 : la derniere bougie cloturee est hors de la bande, du bon cote, avec le RSI
-   if(Lire(hBandesH4[i],1,1,haut4) && Lire(hBandesH4[i],2,1,bas4) && Lire(hRsiH4[i],0,1,rsi4) && CopyClose(s,PERIOD_H4,1,1,clo4)==1)
-      tendance=achat ? (rsi4[0]>50 && clo4[0]>haut4[0]) : (rsi4[0]<50 && clo4[0]<bas4[0]);
+   // H4 : cloture et RSI du bon cote, et bande du milieu qui avance assez dans ce sens
+   if(Lire(hBandesH4[i],0,BougiesPente+1,mil4) && Lire(hAtrH4[i],0,1,atr4) && Lire(hRsiH4[i],0,1,rsi4) && CopyClose(s,PERIOD_H4,1,1,clo4)==1 && atr4[0]>0)
+     {
+      double pente=mil4[BougiesPente]-mil4[0];
+      double seuilPente=PenteMinimum*atr4[0];
+      tendance=achat ? (rsi4[0]>50 && clo4[0]>mil4[BougiesPente] && pente>=seuilPente) : (rsi4[0]<50 && clo4[0]<mil4[BougiesPente] && -pente>=seuilPente);
+     }
    // M30 : la derniere bougie cloturee vient de sortir de la bande
    int n=BougiesComparees+1;
    if(Lire(hBandesM30[i],1,n,haut) && Lire(hBandesM30[i],2,n,bas) && Lire(hBandesM30[i],0,n,mil) && CopyClose(s,PERIOD_M30,1,2,clo)==2)
@@ -315,11 +418,15 @@ string Verifier(int i,bool achat)
         }
      }
    if(Lire(hRsiM30[i],0,1,rsi))
-      force=achat ? (rsi[0]>=50 && rsi[0]<=60) : (rsi[0]>=40 && rsi[0]<=50);
-   // Volatilite : la bougie de cassure depasse la moyenne (ATR) des bougies d'avant
-   if(Lire(hAtr[i],0,2,atr) && CopyHigh(s,PERIOD_M30,1,1,hi)==1 && CopyLow(s,PERIOD_M30,1,1,lo)==1)
-      volatil=(atr[0]>0 && hi[0]-lo[0]>=atr[0]);
-   return(Bit(tendance)+Bit(cassure)+Bit(resserre)+Bit(force)+Bit(DansHoraires())+Bit(SansAnnonce(s))+Bit(volatil)+Bit(MarcheOuvert(s))+Bit(!PositionOuverte(s)));
+      force=achat ? (rsi[0]>=50 && rsi[0]<=70) : (rsi[0]>=30 && rsi[0]<=50);
+   // Volatilite : la bougie de cassure atteint la moyenne (ATR) d'avant, avec un corps franc dans le sens du trade
+   if(Lire(hAtr[i],0,2,atr) && CopyHigh(s,PERIOD_M30,1,1,hi)==1 && CopyLow(s,PERIOD_M30,1,1,lo)==1 && CopyOpen(s,PERIOD_M30,1,1,ouv)==1 && CopyClose(s,PERIOD_M30,1,1,clo)==1)
+     {
+      double taille=hi[0]-lo[0];
+      double corps=achat ? clo[0]-ouv[0] : ouv[0]-clo[0];
+      volatil=(atr[0]>0 && taille>=atr[0] && corps>=CorpsMinimum*taille-0.0000001);
+     }
+   return(Bit(tendance)+Bit(cassure)+Bit(resserre)+Bit(force)+Bit(DansHoraires())+Bit(SansAnnonce(s))+Bit(volatil)+Bit(MarcheOuvert(s))+Bit(PlaceLibre(s,0) && Pause()==""));
   }
 
 string ToutBon()
@@ -444,10 +551,10 @@ string Etat()
       int d=(int)SymbolInfoInteger(noms[i],SYMBOL_DIGITS);
       if(s!="")
          s+=",";
-      s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\"}";
+      s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
      }
-   string debut="{\"v\":3,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
-   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"resultats\":["+resultats+"]}");
+   string debut="{\"v\":4,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"resultats\":["+resultats+"]}");
   }
 
 void Echanger()
@@ -804,8 +911,8 @@ void Controler(ulong ticket)
    for(int i=0; i<ArraySize(noms); i++)
       if(noms[i]==s)
         {
-         // La derniere regle (pas de position ouverte) ne s'applique pas au trade lui-meme
-         raison=(StringSubstr(Verifier(i,achat),0,REGLES-1)==StringSubstr(ToutBon(),0,REGLES-1)) ? "" : "plan non respecte";
+         // Pour les limites, le trade lui-meme ne compte pas
+         raison=(StringSubstr(Verifier(i,achat),0,REGLES-1)==StringSubstr(ToutBon(),0,REGLES-1) && PlaceLibre(s,ticket) && Pause()=="") ? "" : "plan non respecte";
         }
    if(!PositionSelectByTicket(ticket))
       return;
@@ -822,6 +929,6 @@ void Controler(ulong ticket)
 void Afficher()
   {
    string b=Blocage();
-   Comment("Journal de trading\n"+message+"\n"+(CompteReel() ? "COMPTE REEL" : "Compte demo")+", risque "+DoubleToString(RisquePourcent,2)+" % par trade\n"+(b=="" ? "Ordres autorises" : "Ordres bloques : "+b)+"\nGardien : "+(GardienActif ? "actif" : "inactif"));
+   Comment("Journal de trading\n"+message+"\n"+(CompteReel() ? "COMPTE REEL" : "Compte demo")+", risque "+DoubleToString(RisquePourcent,2)+" % par trade\n"+(b=="" ? "Ordres autorises" : "Ordres bloques : "+b)+(Pause()=="" ? "" : "\nPAUSE : "+Pause())+"\nGardien : "+(GardienActif ? "actif" : "inactif"));
   }
 //+------------------------------------------------------------------+

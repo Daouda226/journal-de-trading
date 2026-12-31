@@ -8,7 +8,7 @@ import * as b2 from './stockage.js';
 import * as mt5 from './mt5.js';
 import * as annonces from './annonces.js';
 import * as notif from './notifications.js';
-import { planAdmin } from './plan.js';
+import { planAdmin, planRevise } from './plan.js';
 
 const JOURS = 30, COOKIE = '__Host-session', PHOTO = /^[0-9a-f-]{36}\.(jpg|webp|png)$/, UUID = /^[0-9a-f-]{36}$/;
 const hache = s => createHash('sha256').update(s).digest();
@@ -315,7 +315,7 @@ async function api(req, env, url, fond) {
     throw new Erreur('requete', 404);
   }
   if (m === 'GET' && quoi === 'donnees') {
-    if (compte.admin) await planAdmin(B, moi);
+    if (compte.admin) { await planAdmin(B, moi); await planRevise(B, moi) }
     const [t, r, mv] = await B.batch([B.prepare('select id, doc from journal where compte = ? order by date desc, id').bind(moi), B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi), B.prepare('select id, date, montant from mouvements where compte = ? order by date desc, id').bind(moi)]), ia = await vueIA(B, env, moi), st = await lireStockage(B), oc = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
     return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, mouvements: mv.results, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire, octets: oc.o, limite: st.limiteMo * 1e6 } });
   }

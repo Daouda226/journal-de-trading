@@ -513,9 +513,9 @@ $('n-form').onsubmit=async e=>{
 $('n-suppr').onclick=async()=>{if(!deuxFois($('n-suppr'),'Confirmer'))return;try{await B.supprimerAnnonces();news=await B.annonces();try{localStorage.removeItem(cleNews())}catch{}voirNews();$('n-msg').textContent='Clé supprimée.'}catch{$('n-msg').textContent='Échec. Réessayez.'}};
 // MetaTrader 5 : l'application demande, le programme MT5 vérifie le plan une dernière fois puis passe l'ordre
 let mt=null,mtSym='',mtEnvoi=false,mtId='',mtDit='',mtLe=0;
-const REGLES_MT=['Tendance H4','Cassure M30 clôturée hors de la bande','Bandes resserrées avant la cassure','RSI M30 dans la zone','Horaires du plan','Pas d’annonce importante','Volatilité','Marché ouvert','Pas de position déjà ouverte'];
+const REGLES_MT=['Tendance H4','Cassure M30 clôturée hors de la bande','Bandes resserrées avant la cassure','RSI M30 dans la zone','Horaires du plan','Pas d’annonce importante à 30 minutes','Bougie de cassure assez grande et pleine','Marché ouvert','Limites de trades et de pertes'];
 const prixMt=(n,d)=>n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false}),sommeMt=(n,m)=>n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+m;
-const ERRMT={mt5_absent:'MT5 ne répond plus. Rien n’a été envoyé.',mt5_bloque:'MT5 bloque les ordres. Rien n’a été envoyé.',mt5_plan:'Le plan n’est plus respecté. Rien n’a été envoyé.',mt5_stop:'Le stop est du mauvais côté du prix. Rien n’a été envoyé.',mt5_occupe:'Un ordre est déjà en cours. Attendez sa réponse.',session:'Votre session a expiré. Reconnectez-vous.'};
+const ERRMT={mt5_ancien:'MT5 suit encore votre ancien plan. Installez le nouveau programme.',mt5_absent:'MT5 ne répond plus. Rien n’a été envoyé.',mt5_bloque:'MT5 bloque les ordres. Rien n’a été envoyé.',mt5_plan:'Le plan n’est plus respecté. Rien n’a été envoyé.',mt5_stop:'Le stop est du mauvais côté du prix. Rien n’a été envoyé.',mt5_occupe:'Un ordre est déjà en cours. Attendez sa réponse.',session:'Votre session a expiré. Reconnectez-vous.'};
 // Conditions pas encore cochées. Elles valent pour une devise et un sens : en changer les décoche.
 const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('conds',mesConds(),[]);
 $('conds').addEventListener('change',()=>voirMt());
@@ -524,14 +524,16 @@ function voirMt(){
   nomCapture();voirAidePhoto();
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
-  $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':e.blocage?'Ordres bloqués : '+e.blocage+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;
+  $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':!e.plan?'MT5 suit encore votre ancien plan. Installez le nouveau programme : les ordres sont bloqués en attendant.':e.blocage?'Ordres bloqués : '+e.blocage+'.':e.pause?'Ordres bloqués : '+e.pause+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;
   $('mtB').hidden=!l.length;const s=l.find(x=>x.s===mtSym)||l.find(x=>x.n===$('vActif').value)||l[0];
   if(s){
     mtSym=s.s;const bon=x=>!x.includes('0'),h=l.map(x=>`<button type="button" data-s="${esc(x.s)}" aria-pressed="${x===s}">${esc(x.n)}${bon(x.a)?' ▲':bon(x.v)?' ▼':''}</button>`).join('');if($('mtS').innerHTML!==h&&!$('mtS').contains(document.activeElement)||!$('mtS').children.length||![...$('mtS').children].some(b=>b.dataset.s===mtSym&&b.getAttribute('aria-pressed')==='true'))$('mtS').innerHTML=h;
     const c=x=>x==='1'?'<td class="oui" aria-label="oui">✓</td>':'<td class="non" aria-label="non">✗</td>';$('mtT').tBodies[0].innerHTML=REGLES_MT.map((r,i)=>`<tr><td>${r}</td>${c(s.a[i])}${c(s.v[i])}</tr>`).join('');
-    const p=num($('mtP').value),libre=!e.blocage&&!lim&&!mtEnvoi&&!restent(),sens=p>0?(p<s.bid?'achat':p>s.ask?'vente':''):'';
+    const p=num($('mtP').value),libre=e.plan&&!e.blocage&&!e.pause&&!lim&&!mtEnvoi&&!restent(),sens=p>0?(p<s.bid?'achat':p>s.ask?'vente':''):'';
     $('mtA').disabled=!(libre&&bon(s.a)&&sens==='achat'&&$('vSens').value==='achat');$('mtV').disabled=!(libre&&bon(s.v)&&sens==='vente'&&$('vSens').value==='vente');
-    $('mtR').hidden=!restent()||!!e.blocage||!!lim;$('mtR').textContent=`Cochez vos conditions pour débloquer Acheter et Vendre : il en reste ${restent()}.`;
+    $('mtR').hidden=!restent()||!e.plan||!!e.blocage||!!e.pause||!!lim;$('mtR').textContent=`Cochez vos conditions pour débloquer Acheter et Vendre : il en reste ${restent()}.`;
+    const cote=bon($('vSens').value==='achat'?s.a:s.v)?$('vSens').value:bon(s.a)?'achat':bon(s.v)?'vente':'',sp=e.plan&&(cote==='achat'?s.sa:cote==='vente'?s.sv:0);
+    $('mtPl').hidden=!(sp>0)||p===sp;$('mtPl').dataset.v=sp>0?prixMt(sp,s.d):'';$('mtPl').textContent=sp>0?`Mettre le stop du plan : ${prixMt(sp,s.d)}`:'';
     const px=sens==='achat'?s.ask:s.bid,obj=px+(px-p)*e.gain;
     $('mtI').textContent=`Prix : ${prixMt(s.bid,s.d)} / ${prixMt(s.ask,s.d)}.`+(p>0?sens&&sens!==$('vSens').value?` Ce stop correspond à ${sens==='achat'?'un achat':'une vente'} : changez « Sens du trade » ou le stop.`:sens?` Objectif : environ ${prixMt(obj,s.d)} (${e.gain.toLocaleString('fr-FR')} fois le risque).`:' Le stop est entre les deux prix.':bon(s.a)||bon(s.v)?' Le plan est respecté : indiquez votre stop, sous le prix pour acheter, au-dessus pour vendre.':' Aucun signal conforme à votre plan pour le moment.');
   }
@@ -550,7 +552,7 @@ async function apresOrdre(id){
   if(uid===qui)charger();
 }
 $('mtS').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||mtEnvoi)return;mtSym=b.dataset.s;const x=mt.etat.symboles.find(x=>x.s===mtSym);if(x&&x.n!==$('vActif').value){const g=sig;resetCmp();sig=g;decocher();listerV(x.n);gate();voirNews()}$('mtP').value='';mtDit='';$('mtM').className='';$('mtS').innerHTML='';voirMt()};
-$('mtP').oninput=voirMt;
+$('mtP').oninput=voirMt;$('mtPl').onclick=()=>{$('mtP').value=$('mtPl').dataset.v;voirMt()};
 $('mtO').onclick=async e=>{
   const b=e.target.closest('[data-sens]'),s=mt?.etat?.symboles.find(x=>x.s===mtSym),stop=num($('mtP').value);if(!b||b.disabled||mtEnvoi||!s||restent())return;
   // La confirmation ne vaut que pour ce marché, ce sens et ce stop

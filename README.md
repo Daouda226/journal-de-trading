@@ -123,9 +123,10 @@ Les boutons **Acheter** et **Vendre** de l'application envoient une demande au s
 
 - Un ordre n'est remis qu'une fois, dans les 15 secondes. Le risque se règle seulement dans MT5.
 - **Capturer MT5** (ordinateur, programme 1.30 ou plus) : le programme photographie le graphique de la devise et de l'unité choisies. Si ce graphique n'est pas ouvert, il en ouvre un le temps de la photo, avec les bandes et le RSI du plan.
+- **Règles vérifiées** (programme 1.40) : tendance H4 (RSI, clôture et pente de la bande du milieu), cassure, compression, RSI M30, horaires, annonces 30 minutes avant et après, bougie de cassure, marché ouvert, limites (une paire de devises à la fois, deux trades avec l'or, 2 pertes par jour, 3 par semaine, heure GMT, tous les trades du compte). Risque de 2 % au plus. Un programme plus ancien suit l'ancien plan : le serveur refuse ses ordres.
 - Une donnée manquante (calendrier, historique, prix) compte comme une règle non respectée.
 - Le trade passé par l'application entre seul dans le journal, puis se clôture avec le résultat du courtier, frais compris, même si MT5 était fermé à ce moment-là. Les trades d'un compte démo sont marqués et ne comptent pas dans le Bilan, sauf case cochée.
-- **Test sur le passé** : dans MT5, **Affichage > Testeur de stratégie**, choisissez `JournalDeTrading`, un graphique M30 et un modèle « chaque tick ». Le programme prend alors les trades conformes au plan, avec un stop automatique (`TestStop`) que le plan ne précise pas. Réglez `TestDecalage` (avance du serveur sur GMT). Les annonces économiques sont ignorées : le testeur n'y a pas accès.
+- **Test sur le passé** : dans MT5, **Affichage > Testeur de stratégie**, choisissez `JournalDeTrading`, un graphique M30 et un modèle « chaque tick ». Le programme prend alors les trades conformes au plan, avec le stop du plan (`TestStop` à 1). Réglez `TestDecalage` (avance du serveur sur GMT). Les annonces économiques sont ignorées : le testeur n'y a pas accès.
 - `AutoriserCompteReel` et `GardienActif` sont désactivés au départ. Le gardien ferme les trades manuels hors plan, sans toucher à ceux qui étaient déjà ouverts ; il demande un compte de type hedging.
 - `sh tests/mt5.sh` et `python3 tests/mt5.py` testent la logique avec un MetaTrader simulé. Cela ne remplace pas un essai sur compte démo.
 
