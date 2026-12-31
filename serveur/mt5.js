@@ -67,7 +67,7 @@ export async function lancerRejeu(B, compte, x, Erreur) {
   if (![3, 6, 12, 24].includes(x.mois)) throw new Erreur('requete');
   if (await B.prepare("select 1 as ok from journal where compte = ? and json_extract(doc, '$.rejeu') is not null limit 1").bind(compte).first()) throw new Erreur('rejeu_existe', 409);
   // Un gain ou une perte de 1 fois le risque vaut ce que risque le compte aujourd'hui
-  const unite = Math.max(1, Math.round((e.solde || 1000) * Math.min(e.risque || 2, 2)) / 100), d = { id: randomBytes(12).toString('hex'), mois: x.mois, version: 3, tz: Number.isInteger(x.tz) && Math.abs(x.tz) <= 840 ? x.tz : 0, unite, statut: 'attente', cree: Date.now(), k: 0, fait: 0, total: 0, rates: 0, filtres: [], m: '' };
+  const unite = Math.max(1, Math.round((e.solde || 1000) * Math.min(e.risque || 2, 2)) / 100), d = { id: randomBytes(12).toString('hex'), mois: x.mois, version: 4, tz: Number.isInteger(x.tz) && Math.abs(x.tz) <= 840 ? x.tz : 0, unite, statut: 'attente', cree: Date.now(), k: 0, fait: 0, total: 0, rates: 0, filtres: [], m: '' };
   if (!await B.prepare(`insert into preferences (compte, cle, doc) values (?1, 'rejeu', ?2) on conflict (compte, cle) do update set doc = ?2 where json_extract(preferences.doc, '$.statut') not in ('attente', 'cours') returning cle`).bind(compte, JSON.stringify(d)).first()) throw new Erreur('rejeu_existe', 409);
 }
 export const arreterRejeu = (B, compte) => B.prepare(`update preferences set doc = json_set(doc, '$.statut', 'arret') where ${REJEU} and ${enMarche}`).bind(compte).run();
@@ -120,7 +120,7 @@ export async function echanger(req, B, fond) {
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
-  const etat = { photo: x.v >= 3, rejeu: x.v >= 7, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { photo: x.v >= 3, rejeu: x.v >= 8, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
@@ -143,7 +143,7 @@ export async function echanger(req, B, fond) {
     if (c && c.cree < t - 3e5) await B.prepare('delete from captures where compte = ? and id = ?').bind(l.compte, c.id).run();
     else if (c?.statut === 'attente' && c.cree > t - DEMANDE) { await B.prepare("update captures set statut = 'envoye' where compte = ? and id = ?").bind(l.compte, c.id).run(); lignes.push('PHOTO|' + c.id + '|' + c.demande) }
   }
-  if (x.v >= 7) { const r = await suivreRejeu(B, l.compte, x); if (r) lignes.push(r) }
+  if (x.v >= 8) { const r = await suivreRejeu(B, l.compte, x); if (r) lignes.push(r) }
   return reponse(lignes.join('\n'));
 }
 // Le trade ouvert entre dans le journal, puis se clôture avec le vrai résultat du courtier
