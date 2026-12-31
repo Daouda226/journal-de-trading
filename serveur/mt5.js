@@ -108,7 +108,7 @@ async function suivreRejeu(B, compte, x) {
   if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'ARRET|' + id : null;
   if (!en) return null;
   if (!r) return `REJEU|${d.id}|${d.mois}`;
-  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], m };
+  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], objectifs: Array.isArray(r.o) ? r.o.slice(0, 3).map(o => [entier(o?.[0]), entier(o?.[1]), nombre(o?.[2])]) : [], m };
   if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare(`update preferences set doc = ? where ${REJEU} and json_extract(doc, '$.id') = ? and ${enMarche}`).bind(JSON.stringify(n), compte, d.id).run();
   return null;
 }

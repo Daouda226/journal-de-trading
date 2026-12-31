@@ -4,14 +4,14 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.60"
+#property version   "1.70"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
 input string CodeLiaison="";              // Code de liaison (application, Reglages)
 input string Symboles="EURUSD,GBPUSD,USDCHF,GOLD"; // Symboles, comme dans MT5
 input double RisquePourcent=0;            // Risque par trade en % (obligatoire, 2 au plus)
-input double GainMinimum=2.0;             // Objectif : nombre de fois le risque
+input double GainMinimum=1.0;             // Objectif : nombre de fois le risque (1 au moins)
 input bool   AutoriserCompteReel=false;   // Autoriser le compte reel
 input bool   GardienActif=false;          // Gardien : fermer les trades manuels hors plan
 input int    HeureDebut=7;                // Debut (heure GMT)
@@ -98,6 +98,10 @@ long rejeuGraphique=0;
 int rejeuGraphiqueI=-1;
 string rejeuMessage="";
 int rejeuFiltres[9];
+// Les memes signaux avec un objectif de 1, 1.5 et 2 fois le risque
+int rejeuObjN[3];
+int rejeuObjG[3];
+double rejeuObjR[3];
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -245,8 +249,8 @@ string Blocage()
   {
    if(RisquePourcent<=0 || RisquePourcent>2)
       return("Votre plan : mettez RisquePourcent a 2 au plus dans MT5");
-   if(GainMinimum<2)
-      return("Votre plan : mettez GainMinimum a 2 au moins dans MT5");
+   if(GainMinimum<1)
+      return("Votre plan : mettez GainMinimum a 1 au moins dans MT5");
    if(EnTest())
       return("");
    if(CompteReel() && !AutoriserCompteReel)
@@ -716,6 +720,12 @@ void FinirRejeu()
    ArrayResize(rejoues,0);
    for(int i=0; i<9; i++)
       rejeuFiltres[i]=0;
+   for(int i=0; i<3; i++)
+     {
+      rejeuObjN[i]=0;
+      rejeuObjG[i]=0;
+      rejeuObjR[i]=0;
+     }
   }
 
 void ContinuerRejeu()
@@ -796,6 +806,15 @@ bool Rejouer(int i)
    int f[9];
    for(int j=0; j<9; j++)
       f[j]=0;
+   int objN[3];
+   int objG[3];
+   double objR[3];
+   for(int j=0; j<3; j++)
+     {
+      objN[j]=0;
+      objG[j]=0;
+      objR[j]=0;
+     }
    datetime libre=0;
    // r[n-1] est la bougie en cours ; la cassure x se termine a l'ouverture de x+1
    for(int x=BougiesComparees+2; x<n-1; x++)
@@ -841,8 +860,18 @@ bool Rejouer(int i)
       y.achat=achat;
       y.bougie=r[x].time;
       y.entree=t;
-      if(!Denouer(y,r,x+1,n,d30,point))
+      if(!Denouer(y,r,x+1,n,d30,point,GainMinimum))
          continue;
+      for(int j=0; j<3; j++)
+        {
+         Rejoue z=y;
+         if(!Denouer(z,r,x+1,n,d30,point,1.0+0.5*j))
+            continue;
+         objN[j]++;
+         if(z.gain>0)
+            objG[j]++;
+         objR[j]+=z.gain;
+        }
       f[8]++;
       libre=y.sortie;
       y.mesures=Mesures(i,achat,d30,d4,r[x].high-r[x].low,MathAbs(r[x].close-r[x].open));
@@ -857,11 +886,17 @@ bool Rejouer(int i)
      }
    for(int j=0; j<9; j++)
       rejeuFiltres[j]+=f[j];
+   for(int j=0; j<3; j++)
+     {
+      rejeuObjN[j]+=objN[j];
+      rejeuObjG[j]+=objG[j];
+      rejeuObjR[j]+=objR[j];
+     }
    return(true);
   }
 
 // Suit le trade jusqu'au stop, a l'objectif ou au vendredi 20h GMT. Faux s'il n'est pas fini.
-bool Denouer(Rejoue &y,MqlRates &r[],int e,int n,int d30,double point)
+bool Denouer(Rejoue &y,MqlRates &r[],int e,int n,int d30,double point,double fois)
   {
    double spread=r[e].spread*point;
    y.prix=y.achat ? r[e].open+spread : r[e].open;
@@ -869,7 +904,7 @@ bool Denouer(Rejoue &y,MqlRates &r[],int e,int n,int d30,double point)
    double risque=y.achat ? y.prix-y.stop : y.stop-y.prix;
    if(y.stop<=0 || risque<=spread)
       return(false);
-   y.objectif=y.achat ? y.prix+GainMinimum*risque : y.prix-GainMinimum*risque;
+   y.objectif=y.achat ? y.prix+fois*risque : y.prix-fois*risque;
    for(int j=e; j<n-1; j++)
      {
       double ecart=y.achat ? 0 : r[j].spread*point; // une vente se ferme au prix Ask
@@ -1079,7 +1114,14 @@ string EtatRejeu()
    string f="";
    for(int i=0; i<9; i++)
       f+=(i>0 ? "," : "")+IntegerToString(rejeuFiltres[i]);
-   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"]}");
+   string o="";
+   for(int i=0; i<3; i++)
+     {
+      if(i>0)
+         o+=",";
+      o+="["+IntegerToString(rejeuObjN[i])+","+IntegerToString(rejeuObjG[i])+","+DoubleToString(rejeuObjR[i],2)+"]";
+     }
+   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"]}");
   }
 
 //+------------------------------------------------------------------+
