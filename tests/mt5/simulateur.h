@@ -10,9 +10,11 @@
 #include <iostream>
 #include <algorithm>
 #include <functional>
+#include <zlib.h>
+using uchar = unsigned char;
 #include <ctime>
 typedef std::string string; typedef long long datetime; typedef unsigned long ulong; typedef unsigned int uint;
-template<class T> struct Tab { std::vector<T> v; T &operator[](int i) { if (i < 0 || i >= (int)v.size()) { std::cerr << "ERREUR : tableau hors limites " << i << "/" << v.size() << "\n"; abort(); } return v[i]; } };
+template<class T> struct Tab { std::vector<T> v; const T &operator[](int i) const { return v.at(i); } T &operator[](int i) { if (i < 0 || i >= (int)v.size()) { std::cerr << "ERREUR : tableau hors limites " << i << "/" << v.size() << "\n"; abort(); } return v[i]; } };
 template<class T> int ArraySize(Tab<T> &a) { return a.v.size(); }
 template<class T> int ArrayResize(Tab<T> &a, int n, int = 0) { a.v.resize(n); return n; }
 template<class T> int ArrayCopy(Tab<T> &a, Tab<T> &b) { a.v = b.v; return a.v.size(); }
@@ -67,7 +69,8 @@ inline bool TerminalInfoInteger(int k) { return k == TERMINAL_CONNECTED ? M::con
 inline datetime TimeCurrent() { return M::maintenant + M::decalage; } inline double MathAbs(double x) { return std::fabs(x); }
 inline datetime iTime(string s, int p, int k) { Symb &x = M::symboles[s]; if (x.rates.empty()) return M::bougie; int n = p == PERIOD_H4 ? x.t4.size() : x.rates.size(); return k < 0 || k >= n ? 0 : p == PERIOD_H4 ? x.t4[n - 1 - k] : x.rates[n - 1 - k].time; }
 inline int iBarShift(string s, int p, datetime t, bool) { Symb &x = M::symboles[s]; int n = p == PERIOD_H4 ? x.t4.size() : x.rates.size(); for (int k = 0; k < n; k++) if (iTime(s, p, k) <= t) return k; return -1; }
-inline int CopyRates(string s, int, int, int n, Tab<MqlRates> &r) { auto &v = M::symboles[s].rates; int k = std::min<int>(n, v.size()); r.v.assign(v.end() - k, v.end()); return k ? k : -1; }
+enum { CRYPT_ARCH_ZIP }; namespace M { inline bool sansEntete = false; } inline int CryptEncode(int, Tab<uchar> &b, Tab<uchar> &, Tab<uchar> &z) { uLongf n = compressBound(b.v.size()); z.v.resize(n); compress(z.v.data(), &n, b.v.data(), b.v.size()); z.v.resize(n); if (M::sansEntete) z.v = std::vector<uchar>(z.v.begin() + 2, z.v.end() - 4); return z.v.size(); }
+inline int CopyRates(string s, int, int d, int n, Tab<MqlRates> &r) { auto &v = M::symboles[s].rates; int k = std::min<int>(n, (int)v.size() - d); if (k <= 0) return -1; r.v.assign(v.end() - d - k, v.end() - d); return k ? k : -1; }
 inline int CopyTime(string s, int p, int, int n, Tab<datetime> &r) { int k = std::min<int>(n, p == PERIOD_H4 ? M::symboles[s].t4.size() : M::symboles[s].rates.size()); return k ? k : -1; } inline double MathMax(double a, double b) { return std::max(a, b); }
 inline int StringGetCharacter(string s, int i) { return s[i]; } inline long long StringToInteger(string s) { return atoll(s.c_str()); }
 inline bool HistorySelect(datetime a, datetime b) { M::choix.clear(); if (!M::histoOk) return false; for (auto &d : M::histoire) if (d.t >= a && d.t <= b) M::choix.push_back(d); return true; } inline bool HistorySelectByPosition(ulong p) { M::choix.clear(); for (auto &d : M::histoire) if (d.pos == p) M::choix.push_back(d); return true; } inline int HistoryDealsTotal() { return M::choix.size(); } inline ulong HistoryDealGetTicket(int i) { return 900000 + i; }
@@ -90,6 +93,7 @@ struct CTrade { uint code = 0; double vol = 0, px = 0; void SetExpertMagicNumber
   uint ResultRetcode() { return code; } ulong ResultOrder() { return M::ticket - 1; } ulong ResultDeal() { return 0; } double ResultVolume() { return vol; } double ResultPrice() { return px; } string ResultRetcodeDescription() { return "refus simule"; } };
 inline double MathFloor(double x) { return std::floor(x); } inline double MathCeil(double x) { return std::ceil(x); } inline double MathMin(double a, double b) { return std::min(a, b); } inline double NormalizeDouble(double x, int d) { double p = std::pow(10, d); return std::round(x * p) / p; }
 inline string DoubleToString(double x, int d) { char b[64]; snprintf(b, 64, "%.*f", d, x); return b; } inline string IntegerToString(long long x) { return std::to_string(x); } inline double StringToDouble(string s) { return atof(s.c_str()); }
+enum { TIME_DATE = 1, TIME_MINUTES = 2 }; inline void StringToUpper(string &s) { for (char &c : s) c = toupper(c); } inline string TimeToString(datetime t, int) { time_t u = t; tm g; gmtime_r(&u, &g); char b[40]; strftime(b, 40, "%Y.%m.%d %H:%M", &g); return b; }
 inline int StringLen(string s) { return s.size(); } inline string StringSubstr(string s, int a, int n) { return s.substr(a, n); }
 inline int StringSplit(string s, char c, Tab<string> &r) { r.v.clear(); size_t a = 0, b; while ((b = s.find(c, a)) != string::npos) { r.v.push_back(s.substr(a, b - a)); a = b + 1; } r.v.push_back(s.substr(a)); return r.v.size(); }
 inline void StringTrimLeft(string &s) { s.erase(0, s.find_first_not_of(" ")); } inline void StringTrimRight(string &s) { s.erase(s.find_last_not_of(" ") + 1); }

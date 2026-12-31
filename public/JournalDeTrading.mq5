@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.70"
+#property version   "1.80"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -94,8 +94,6 @@ int rejeuVu=0;              // bougies recues au dernier passage
 int rejeuAttente=0;
 int rejeuFait=0;
 int rejeuRates=0;           // photos impossibles
-long rejeuGraphique=0;
-int rejeuGraphiqueI=-1;
 string rejeuMessage="";
 int rejeuFiltres[9];
 // Les memes signaux avec un objectif de 1, 1.5 et 2 fois le risque
@@ -620,7 +618,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
      }
-   string debut="{\"v\":6,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":7,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -705,10 +703,6 @@ void LancerRejeu(string id,int mois)
 
 void FinirRejeu()
   {
-   if(rejeuGraphique>0)
-      ChartClose(rejeuGraphique);
-   rejeuGraphique=0;
-   rejeuGraphiqueI=-1;
    rejeuId="";
    rejeuEtape=0;
    rejeuK=0;
@@ -743,7 +737,8 @@ void ContinuerRejeu()
       rejeuEtape=(ArraySize(rejoues)>0 ? 2 : 3);
      }
    else if(rejeuEtape==2)
-      EnvoyerRejoue();
+      for(int k=0; k<3 && rejeuEtape==2; k++)
+         EnvoyerRejoue();
   }
 
 // MT5 telecharge l'historique peu a peu : on attend qu'il n'avance plus
@@ -959,69 +954,260 @@ void Classer()
       ArrayResize(rejoues,REJEU_MAX);
   }
 
-// Un graphique par symbole, sans rien qui montre le prix d'aujourd'hui
-bool OuvrirGraphique(int i)
+// Le programme dessine lui-meme le graphique, a partir des prix : aucune fenetre MT5, donc jamais la mauvaise date
+#define DL 1000
+#define DH 600
+#define DBOUGIES 100
+uchar dessin[];             // une couleur par point, de 0 a 7
+// Lettres de 5 colonnes sur 7 points, de l'espace au Z
+const uchar POLICE[]=
   {
-   if(rejeuGraphiqueI==i && rejeuGraphique>0)
-      return(true);
-   if(rejeuGraphique>0)
-      ChartClose(rejeuGraphique);
-   rejeuGraphiqueI=i;
-   rejeuGraphique=ChartOpen(noms[i],PERIOD_M30);
-   if(rejeuGraphique<=0)
-      return(false);
-   ChartSetInteger(rejeuGraphique,CHART_MODE,CHART_CANDLES);
-   ChartSetInteger(rejeuGraphique,CHART_AUTOSCROLL,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHIFT,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHOW_GRID,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHOW_BID_LINE,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHOW_ASK_LINE,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHOW_LAST_LINE,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHOW_OHLC,false);
-   ChartSetInteger(rejeuGraphique,CHART_SHOW_TRADE_LEVELS,false);
-   ChartSetInteger(rejeuGraphique,CHART_FOREGROUND,false);
-   ChartSetInteger(rejeuGraphique,CHART_SCALE,3);
-   ChartIndicatorAdd(rejeuGraphique,0,hBandesM30[i]);
-   ChartIndicatorAdd(rejeuGraphique,1,hRsiM30[i]);
-   return(true);
+   0,0,0,0,0, 0,0,95,0,0, 0,7,0,7,0, 20,127,20,127,20, 36,42,127,42,18, 35,19,8,100,98, 54,73,86,32,80, 0,8,7,3,0,
+   0,28,34,65,0, 0,65,34,28,0, 42,28,127,28,42, 8,8,62,8,8, 0,128,112,48,0, 8,8,8,8,8, 0,0,96,96,0, 32,16,8,4,2,
+   62,81,73,69,62, 0,66,127,64,0, 114,73,73,73,70, 33,65,73,77,51, 24,20,18,127,16, 39,69,69,69,57, 60,74,73,73,49, 65,33,17,9,7,
+   54,73,73,73,54, 70,73,73,41,30, 0,0,20,0,0, 0,64,52,0,0, 0,8,20,34,65, 20,20,20,20,20, 0,65,34,20,8, 2,1,89,9,6,
+   62,65,93,89,78, 124,18,17,18,124, 127,73,73,73,54, 62,65,65,65,34, 127,65,65,65,62, 127,73,73,73,65, 127,9,9,9,1, 62,65,65,81,115,
+   127,8,8,8,127, 0,65,127,65,0, 32,64,65,63,1, 127,8,20,34,65, 127,64,64,64,64, 127,2,28,2,127, 127,4,8,16,127, 62,65,65,65,62,
+   127,9,9,9,6, 62,65,81,33,94, 127,9,25,41,70, 38,73,73,73,50, 3,1,127,1,3, 63,64,64,64,63, 31,32,64,32,31, 63,64,56,64,63,
+   99,20,8,20,99, 3,4,120,4,3, 97,89,73,77,67
+  };
+
+void PosePoint(int x,int y,int couleur)
+  {
+   if(x>=0 && x<DL && y>=0 && y<DH)
+      dessin[y*DL+x]=(uchar)couleur;
   }
 
-// Cache tout ce qui suit la cassure, et cale l'echelle des prix sur les seules bougies d'avant
-bool CacherLaSuite(int i,int voulu,int barres)
+void Bloc(int x1,int y1,int x2,int y2,int couleur)
   {
-   double hi[],lo[],haut[],bas[];
-   datetime t=iTime(noms[i],PERIOD_M30,voulu-1);
-   if(voulu<1 || t==0 || CopyHigh(noms[i],PERIOD_M30,voulu,barres,hi)!=barres || CopyLow(noms[i],PERIOD_M30,voulu,barres,lo)!=barres || !LireA(hBandesM30[i],1,voulu,barres,haut) || !LireA(hBandesM30[i],2,voulu,barres,bas))
-      return(false);
-   double x=hi[0];
-   double n=lo[0];
-   for(int j=0; j<barres; j++)
+   for(int y=(int)MathMin(y1,y2); y<=(int)MathMax(y1,y2); y++)
+      for(int x=(int)MathMin(x1,x2); x<=(int)MathMax(x1,x2); x++)
+         PosePoint(x,y,couleur);
+  }
+
+void Trait(int x1,int y1,int x2,int y2,int couleur,int epais)
+  {
+   int n=(int)MathMax(MathAbs(x2-x1),MathAbs(y2-y1));
+   for(int k=0; k<=n; k++)
      {
-      x=MathMax(x,MathMax(hi[j],haut[j]));
-      n=MathMin(n,MathMin(lo[j],bas[j]));
+      int x=(n==0 ? x1 : (int)MathRound(x1+(double)(x2-x1)*k/n));
+      int y=(n==0 ? y1 : (int)MathRound(y1+(double)(y2-y1)*k/n));
+      PosePoint(x,y,couleur);
+      if(epais>1)
+         PosePoint(x,y+1,couleur);
      }
-   double marge=(x-n)*0.05;
-   if(marge<=0)
-      return(false);
-   ChartSetInteger(rejeuGraphique,CHART_SCALEFIX,true);
-   ChartSetDouble(rejeuGraphique,CHART_FIXED_MAX,x+marge);
-   ChartSetDouble(rejeuGraphique,CHART_FIXED_MIN,n-marge);
-   datetime loin=TimeTradeServer()+30*86400;
-   return(Masquer("suite-prix",0,t,loin,x+50*marge,n-50*marge) && Masquer("suite-rsi",1,t,loin,1000,-1000));
   }
 
-bool Masquer(string nom,int fenetre,datetime de,datetime a,double haut,double bas)
+void Ecrire(int x,int y,string texte,int couleur)
   {
-   ObjectDelete(rejeuGraphique,nom);
-   if(!ObjectCreate(rejeuGraphique,nom,OBJ_RECTANGLE,fenetre,de,haut,a,bas))
+   StringToUpper(texte);
+   for(int k=0; k<StringLen(texte); k++)
+     {
+      int c=(int)StringGetCharacter(texte,k)-32;
+      if(c>=0 && c<59)
+         for(int a=0; a<5; a++)
+            for(int b=0; b<7; b++)
+               if(((POLICE[c*5+a]>>b)&1)==1)
+                  Bloc(x+k*12+a*2,y+b*2,x+k*12+a*2+1,y+b*2+1,couleur);
+     }
+  }
+
+// Les 100 bougies jusqu'a la cassure comprise, les bandes et le RSI. Faux si la derniere bougie n'est pas la cassure.
+bool Dessiner(Rejoue &y,char &image[])
+  {
+   string s=noms[y.i];
+   MqlRates r[];
+   double mil[],haut[],bas[],rsi[];
+   int v=iBarShift(s,PERIOD_M30,y.bougie,false);
+   int n=DBOUGIES;
+   if(v<1 || CopyRates(s,PERIOD_M30,v,n,r)!=n || !LireA(hBandesM30[y.i],0,v,n,mil) || !LireA(hBandesM30[y.i],1,v,n,haut) || !LireA(hBandesM30[y.i],2,v,n,bas) || !LireA(hRsiM30[y.i],0,v,n,rsi))
       return(false);
-   ObjectSetInteger(rejeuGraphique,nom,OBJPROP_COLOR,ChartGetInteger(rejeuGraphique,CHART_COLOR_BACKGROUND));
-   ObjectSetInteger(rejeuGraphique,nom,OBJPROP_FILL,true);
-   ObjectSetInteger(rejeuGraphique,nom,OBJPROP_BACK,false);
+   if(r[n-1].time!=y.bougie || (y.achat ? r[n-1].close<=haut[n-1] || r[n-2].close>haut[n-2] : r[n-1].close>=bas[n-1] || r[n-2].close<bas[n-2]))
+      return(false);
+   ArrayResize(dessin,DL*DH);
+   for(int k=0; k<DL*DH; k++)
+      dessin[k]=0;
+   double pmax=haut[0];
+   double pmin=bas[0];
+   for(int k=0; k<n; k++)
+     {
+      pmax=MathMax(pmax,MathMax(r[k].high,haut[k]));
+      pmin=MathMin(pmin,MathMin(r[k].low,bas[k]));
+     }
+   double ecart=pmax-pmin;
+   if(ecart<=0)
+      return(false);
+   pmax+=ecart*0.08;
+   pmin-=ecart*0.08;
+   ecart=pmax-pmin;
+   // Zones : prix de 30 a 420, RSI de 440 a 560
+   int fin=n*8+40;
+   int chiffres=(int)SymbolInfoInteger(s,SYMBOL_DIGITS);
+   for(int k=1; k<6; k++)
+     {
+      int h=30+k*65;
+      Trait(0,h,fin,h,1,1);
+      Ecrire(fin+12,h-7,DoubleToString(pmax-ecart*(h-30)/390,chiffres),2);
+     }
+   for(int k=11; k<n; k+=24)
+     {
+      Trait(k*8+4,30,k*8+4,560,1,1);
+      string t=TimeToString((datetime)(r[k].time-DecalagePasse(r[k].time)),TIME_DATE|TIME_MINUTES);
+      Ecrire((int)MathMax(0,k*8+4-66),572,StringSubstr(t,8,2)+"/"+StringSubstr(t,5,2)+" "+StringSubstr(t,11,5),2);
+     }
+   for(int k=30; k<=70; k+=20)
+     {
+      int h=560-(int)MathRound(k*1.2);
+      Trait(0,h,fin,h,(k==50 ? 2 : 1),1);
+      Ecrire(fin+12,h-7,IntegerToString(k),2);
+     }
+   for(int k=0; k<n; k++)
+     {
+      int x=k*8+4;
+      int c=(r[k].close>=r[k].open ? 3 : 4);
+      Trait(x,HauteurPrix(r[k].high,pmax,ecart),x,HauteurPrix(r[k].low,pmax,ecart),c,1);
+      Bloc(x-2,HauteurPrix(r[k].open,pmax,ecart),x+2,HauteurPrix(r[k].close,pmax,ecart),c);
+      if(k==0)
+         continue;
+      Trait(x-8,HauteurPrix(haut[k-1],pmax,ecart),x,HauteurPrix(haut[k],pmax,ecart),5,2);
+      Trait(x-8,HauteurPrix(mil[k-1],pmax,ecart),x,HauteurPrix(mil[k],pmax,ecart),6,1);
+      Trait(x-8,HauteurPrix(bas[k-1],pmax,ecart),x,HauteurPrix(bas[k],pmax,ecart),5,2);
+      Trait(x-8,560-(int)MathRound(rsi[k-1]*1.2),x,560-(int)MathRound(rsi[k]*1.2),5,2);
+     }
+   Trait(0,430,DL,430,2,1);
+   Trait(fin,30,fin,560,2,1);
+   Trait(0,560,DL,560,2,1);
+   // La cassure, reperee sous la bougie pour un achat et au-dessus pour une vente
+   int bx=(n-1)*8+4;
+   int by=(y.achat ? HauteurPrix(r[n-1].low,pmax,ecart)+8 : HauteurPrix(r[n-1].high,pmax,ecart)-8);
+   int sens=(y.achat ? 1 : -1);
+   for(int k=0; k<10; k++)
+      Trait(bx-k,by+sens*k,bx+k,by+sens*k,7,1);
+   Ecrire(bx-90,(y.achat ? (int)MathMin(by+14,410) : (int)MathMax(by-28,34)),"CASSURE",7);
+   Ecrire(6,8,s+" M30 - HEURE GMT",2);
+   Ecrire(6,440,"RSI "+IntegerToString(PeriodeRSI)+" : "+DoubleToString(rsi[n-1],1),2);
+   return(FairePng(image));
+  }
+
+int HauteurPrix(double p,double pmax,double ecart)
+  {
+   return(30+(int)MathRound((pmax-p)/ecart*390));
+  }
+
+// ---- Fichier PNG de 16 couleurs
+void AjouterOctets(uchar &a[],int &n,const uchar &b[],int nb)
+  {
+   ArrayResize(a,n+nb,65536);
+   for(int k=0; k<nb; k++)
+      a[n+k]=b[k];
+   n+=nb;
+  }
+
+void AjouterNombre(uchar &a[],int &n,uint x)
+  {
+   ArrayResize(a,n+4,65536);
+   for(int k=0; k<4; k++)
+      a[n+k]=(uchar)((x>>(24-8*k))&255);
+   n+=4;
+  }
+
+// Un morceau de PNG : taille, nom, contenu, controle
+void Morceau(uchar &a[],int &n,string nom,const uchar &b[],int nb)
+  {
+   AjouterNombre(a,n,(uint)nb);
+   int debut=n;
+   ArrayResize(a,n+4,65536);
+   for(int k=0; k<4; k++)
+      a[n+k]=(uchar)StringGetCharacter(nom,k);
+   n+=4;
+   AjouterOctets(a,n,b,nb);
+   uint crc=0xFFFFFFFF;
+   for(int k=debut; k<n; k++)
+     {
+      crc^=a[k];
+      for(int j=0; j<8; j++)
+         crc=((crc&1)==1 ? (crc>>1)^0xEDB88320 : crc>>1);
+     }
+   AjouterNombre(a,n,crc^0xFFFFFFFF);
+  }
+
+bool FairePng(char &image[])
+  {
+   uchar brut[];
+   uchar cle[];
+   uchar zip[];
+   uchar png[];
+   uchar m[];
+   int ligne=DL/2+1;
+   ArrayResize(brut,DH*ligne);
+   uint s1=1;
+   uint s2=0;
+   for(int y=0; y<DH; y++)
+     {
+      brut[y*ligne]=0;
+      for(int x=0; x<DL/2; x++)
+         brut[y*ligne+1+x]=(uchar)(dessin[y*DL+x*2]*16+dessin[y*DL+x*2+1]);
+     }
+   for(int k=0; k<DH*ligne; k++)
+     {
+      s1=(s1+brut[k])%65521;
+      s2=(s2+s1)%65521;
+     }
+   uint adler=s2*65536+s1;
+   ArrayResize(cle,0);
+   int nz=CryptEncode(CRYPT_ARCH_ZIP,brut,cle,zip);
+   if(nz<10)
+      return(false);
+   // Certaines versions rendent la compression sans son entete : on l'ajoute
+   uint finZip=(uint)zip[nz-4]*16777216+(uint)zip[nz-3]*65536+(uint)zip[nz-2]*256+(uint)zip[nz-1];
+   uchar idat[];
+   int ni=0;
+   if(((uint)zip[0]&15)==8 && ((uint)zip[0]*256+zip[1])%31==0 && finZip==adler)
+      AjouterOctets(idat,ni,zip,nz);
+   else
+     {
+      ArrayResize(idat,2);
+      idat[0]=0x78;
+      idat[1]=0x01;
+      ni=2;
+      AjouterOctets(idat,ni,zip,nz);
+      AjouterNombre(idat,ni,adler);
+     }
+   int n=8;
+   ArrayResize(png,8,65536);
+   png[0]=137;
+   png[1]=80;
+   png[2]=78;
+   png[3]=71;
+   png[4]=13;
+   png[5]=10;
+   png[6]=26;
+   png[7]=10;
+   int nm=0;
+   AjouterNombre(m,nm,DL);
+   AjouterNombre(m,nm,DH);
+   ArrayResize(m,13);
+   m[8]=4;
+   m[9]=3;
+   m[10]=0;
+   m[11]=0;
+   m[12]=0;
+   Morceau(png,n,"IHDR",m,13);
+   // fond, grille, texte, hausse, baisse, bandes, milieu, cassure
+   uint palette[8]={0xFFFFFF,0xE4E6EA,0x4A4F58,0x0A8F5B,0xD23B3B,0x2743C9,0x9AA6E0,0xD97700};
+   ArrayResize(m,24);
+   for(int k=0; k<8; k++)
+      for(int j=0; j<3; j++)
+         m[k*3+j]=(uchar)((palette[k]>>(16-8*j))&255);
+   Morceau(png,n,"PLTE",m,24);
+   Morceau(png,n,"IDAT",idat,ni);
+   Morceau(png,n,"IEND",m,0);
+   ArrayResize(image,n);
+   for(int k=0; k<n; k++)
+      image[k]=(char)png[k];
    return(true);
   }
 
-// Une photo par passage. Elle part d'une bougie passee et la cassure est la derniere visible : jamais la suite.
 void EnvoyerRejoue()
   {
    if(rejeuFait>=ArraySize(rejoues))
@@ -1030,57 +1216,13 @@ void EnvoyerRejoue()
       return;
      }
    Rejoue y=rejoues[rejeuFait];
-   if(!OuvrirGraphique(y.i))
-     {
-      rejeuMessage="MT5 n'a pas pu ouvrir le graphique";
-      rejeuEtape=3;
-      return;
-     }
-   int voulu=iBarShift(noms[y.i],PERIOD_M30,y.bougie,false);
-   int premiere=(int)ChartGetInteger(rejeuGraphique,CHART_FIRST_VISIBLE_BAR);
-   int visibles=(int)ChartGetInteger(rejeuGraphique,CHART_VISIBLE_BARS);
-   int parBougie=8; // pixels par bougie a l'echelle 3
-   if(ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)>0)
-      parBougie=(int)MathMax(1,MathRound((double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_PIXELS)/(double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)));
-   int barres=(int)MathMax(40,MathFloor(800.0/parBougie));
-   // Un graphique large ne peut pas montrer une cassure recente aussi pres du bord gauche
-   int cible=(int)MathMax(voulu+barres-1,visibles-1);
-   rejeuAttente++;
-   if(rejeuAttente<2 || premiere!=cible)
-     {
-      if(rejeuAttente>8)
-        {
-         rejeuRates++;
-         rejeuFait++;
-         rejeuAttente=0;
-         return;
-        }
-      // Deux essais depuis la fin du graphique, puis une correction depuis la position actuelle
-      if(rejeuAttente<=2)
-         ChartNavigate(rejeuGraphique,CHART_END,-(int)MathMax(0,cible-visibles+1));
-      else
-         ChartNavigate(rejeuGraphique,CHART_CURRENT_POS,premiere-cible);
-      ChartRedraw(rejeuGraphique);
-      return;
-     }
-   barres=cible-voulu+1;
-   int largeur=barres*parBougie+200;
    char image[];
-   if(largeur>2400 || !CacherLaSuite(y.i,voulu,barres))
+   rejeuAttente++;
+   if(!Dessiner(y,image))
      {
       rejeuRates++;
       rejeuFait++;
       rejeuAttente=0;
-      return;
-     }
-   if(!PrendreImage(rejeuGraphique,largeur,560,ALIGN_LEFT,image))
-     {
-      if(rejeuAttente>8)
-        {
-         rejeuRates++;
-         rejeuFait++;
-         rejeuAttente=0;
-        }
       return;
      }
    int d=(int)SymbolInfoInteger(noms[y.i],SYMBOL_DIGITS);
