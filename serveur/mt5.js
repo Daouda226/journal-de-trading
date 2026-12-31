@@ -64,7 +64,8 @@ export async function lancerRejeu(B, compte, x, Erreur) {
   const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null;
   if (!e || !frais(l, e)) throw new Erreur('mt5_absent', 409);
   if (!e.rejeu) throw new Erreur('mt5_ancien', 409);
-  if (![3, 6, 12, 24].includes(x.mois)) throw new Erreur('requete');
+  if (![3, 6, 12, 24, 60, 120].includes(x.mois)) throw new Erreur('requete');
+  if (x.mois > 24 && !e.long) throw new Erreur('mt5_ancien', 409);
   if (await B.prepare("select 1 as ok from journal where compte = ? and json_extract(doc, '$.rejeu') is not null limit 1").bind(compte).first()) throw new Erreur('rejeu_existe', 409);
   // Un gain ou une perte de 1 fois le risque vaut ce que risque le compte aujourd'hui
   const unite = Math.max(1, Math.round((e.solde || 1000) * Math.min(e.risque || 2, 2)) / 100), d = { id: randomBytes(12).toString('hex'), mois: x.mois, version: 4, tz: Number.isInteger(x.tz) && Math.abs(x.tz) <= 840 ? x.tz : 0, unite, statut: 'attente', cree: Date.now(), k: 0, fait: 0, total: 0, rates: 0, filtres: [], m: '' };
@@ -108,7 +109,9 @@ async function suivreRejeu(B, compte, x) {
   if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'ARRET|' + id : null;
   if (!en) return null;
   if (!r) return `REJEU|${d.id}|${d.mois}`;
-  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], objectifs: Array.isArray(r.o) ? r.o.slice(0, 3).map(o => [entier(o?.[0]), entier(o?.[1]), nombre(o?.[2])]) : [], m };
+  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], objectifs: Array.isArray(r.o) ? r.o.slice(0, 3).map(o => [entier(o?.[0]), entier(o?.[1]), nombre(o?.[2])]) : [],
+    devises: Array.isArray(r.d) ? r.d.slice(0, 20).map(o => [devise(texte(o?.[0], 30)), entier(o?.[1]), entier(o?.[2]), nombre(o?.[3]), Number.isInteger(o?.[4]) && o[4] > 0 && o[4] < 1e10 ? o[4] : 0]) : [],
+    annees: Array.isArray(r.a) ? r.a.slice(0, 60).map(o => [entier(o?.[0]), entier(o?.[1]), entier(o?.[2]), nombre(o?.[3])]) : [], pire: Array.isArray(r.p) ? [entier(r.p[0]), nombre(r.p[1])] : null, m };
   if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare(`update preferences set doc = ? where ${REJEU} and json_extract(doc, '$.id') = ? and ${enMarche}`).bind(JSON.stringify(n), compte, d.id).run();
   return null;
 }
@@ -120,7 +123,7 @@ export async function echanger(req, B, fond) {
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
-  const etat = { photo: x.v >= 3, rejeu: x.v >= 8, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 9, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();

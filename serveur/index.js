@@ -154,7 +154,7 @@ async function ajouterPhoto(env, moi, grande, petite) {
   } catch (e) { await env.PHOTOS.delete(moi + '/' + id).catch(() => {}); throw e }
   return id;
 }
-// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (300 trades au plus par rejeu)
+// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (500 photos au plus par rejeu, pour rester sous les 1 000 écritures KV gratuites par jour)
 async function ajouterRejouee(env, moi, o) {
   const B = env.BASE; if (extension(o) !== 'png' || o.length > 600000) throw new Erreur('image');
   const { limiteMo } = await lireStockage(B), u = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();

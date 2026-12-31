@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.90"
+#property version   "2.00"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -71,7 +71,8 @@ int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
 
 // Rejeu du passe : les signaux du plan retrouves dans l'historique des prix
-#define REJEU_MAX 300
+#define REJEU_MAX 500 // photos ; les resultats comptent tous les trades
+#define ANNEES 60     // a partir de 2000
 struct Rejoue
   {
    int               i;
@@ -103,6 +104,17 @@ int rejeuFiltres[9];
 int rejeuObjN[3];
 int rejeuObjG[3];
 double rejeuObjR[3];
+// Resultats de tous les trades, avec ou sans photo : par symbole, puis par annee
+int rejeuStable=0;
+int rejeuDevN[];
+int rejeuDevG[];
+double rejeuDevR[];
+long rejeuDevD[];           // premiere bougie lue
+int rejeuAnN[ANNEES];
+int rejeuAnG[ANNEES];
+double rejeuAnR[ANNEES];
+int rejeuPire=0;            // plus longue suite de pertes
+double rejeuCreux=0;        // plus forte baisse, en fois le risque
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -621,7 +633,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
      }
-   string debut="{\"v\":8,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":9,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -696,7 +708,7 @@ void Echanger()
 void LancerRejeu(string id,int mois)
   {
    FinirRejeu();
-   if(mois<1 || mois>36)
+   if(mois<1 || mois>120)
       return;
    rejeuId=id;
    rejeuMois=mois;
@@ -727,6 +739,26 @@ void FinirRejeu()
       rejeuObjG[i]=0;
       rejeuObjR[i]=0;
      }
+   rejeuStable=0;
+   rejeuPire=0;
+   rejeuCreux=0;
+   ArrayResize(rejeuDevN,ArraySize(noms));
+   ArrayResize(rejeuDevG,ArraySize(noms));
+   ArrayResize(rejeuDevR,ArraySize(noms));
+   ArrayResize(rejeuDevD,ArraySize(noms));
+   for(int i=0; i<ArraySize(noms); i++)
+     {
+      rejeuDevN[i]=0;
+      rejeuDevG[i]=0;
+      rejeuDevR[i]=0;
+      rejeuDevD[i]=0;
+     }
+   for(int i=0; i<ANNEES; i++)
+     {
+      rejeuAnN[i]=0;
+      rejeuAnG[i]=0;
+      rejeuAnR[i]=0;
+     }
   }
 
 void ContinuerRejeu()
@@ -737,6 +769,7 @@ void ContinuerRejeu()
          return;
       rejeuK++;
       rejeuVu=0;
+      rejeuStable=0;
       rejeuAttente=0;
       if(rejeuK<ArraySize(noms))
          return;
@@ -752,15 +785,29 @@ bool HistoriquePret(int i)
   {
    datetime t[];
    int besoin=rejeuMois*22*48+BougiesComparees+20;
+   int besoinH4=rejeuMois*22*6+60;
+   long maxi=TerminalInfoInteger(TERMINAL_MAXBARS);
+   if(maxi>0 && maxi<besoin)
+     {
+      rejeuMessage="MT5 garde trop peu de bougies. Dans MT5 : Outils, Options, Graphiques, mettez Max. barres sur Unlimited, puis fermez et rouvrez MT5";
+      rejeuEtape=3;
+      return(false);
+     }
    int n=CopyTime(noms[i],PERIOD_M30,0,besoin,t);
-   int h=CopyTime(noms[i],PERIOD_H4,0,rejeuMois*22*6+60,t);
+   int h=CopyTime(noms[i],PERIOD_H4,0,besoinH4,t);
    rejeuAttente++;
-   bool complet=(n>=besoin || (n>0 && n==rejeuVu));
-   rejeuVu=n;
+   // Le courtier envoie les prix anciens par morceaux : on attend que le nombre de bougies ne bouge plus
+   int vu=(int)MathMax(0,n)+(int)MathMax(0,h);
+   if(vu==rejeuVu)
+      rejeuStable++;
+   else
+      rejeuStable=0;
+   rejeuVu=vu;
+   bool complet=((n>=besoin && h>=besoinH4) || (n>0 && h>0 && rejeuStable>=(rejeuMois>24 ? 10 : 3)));
    bool calcule=(n>0 && h>0 && BarsCalculated(hBandesM30[i])>=n && BarsCalculated(hRsiM30[i])>=n && BarsCalculated(hAtr[i])>=n && BarsCalculated(hBandesH4[i])>=h && BarsCalculated(hRsiH4[i])>=h && BarsCalculated(hAtrH4[i])>=h);
    if(complet && calcule)
       return(true);
-   if(rejeuAttente>60)
+   if(rejeuAttente>(rejeuMois>24 && vu>0 ? 400 : 60))
      {
       rejeuMessage="Historique illisible pour "+noms[i];
       rejeuEtape=3;
@@ -804,6 +851,19 @@ bool Rejouer(int i)
       return(false);
    double point=SymbolInfoDouble(s,SYMBOL_POINT);
    int avant=ArraySize(rejoues);
+   // Les vieilles bougies n'ont parfois pas de spread : on met le spread moyen des autres, sinon le passe serait trop beau
+   double somme=0;
+   int avec=0;
+   for(int x=0; x<n; x++)
+      if(r[x].spread>0)
+        {
+         somme+=r[x].spread;
+         avec++;
+        }
+   if(avec>0)
+      for(int x=0; x<n; x++)
+         if(r[x].spread<=0)
+            r[x].spread=(int)MathRound(somme/avec);
    int f[9];
    for(int j=0; j<9; j++)
       f[j]=0;
@@ -885,6 +945,7 @@ bool Rejouer(int i)
       ArrayResize(rejoues,avant);
       return(false);
      }
+   rejeuDevD[i]=(long)r[BougiesComparees+2].time;
    for(int j=0; j<9; j++)
       rejeuFiltres[j]+=f[j];
    for(int j=0; j<3; j++)
@@ -956,8 +1017,51 @@ void Classer()
         }
       rejoues[b+1]=y;
      }
+   // Resultats de tous les trades, du plus ancien au plus recent
+   double total=0;
+   double sommet=0;
+   int suite=0;
+   for(int a=n-1; a>=0; a--)
+     {
+      MqlDateTime m;
+      TimeToStruct(rejoues[a].entree,m);
+      int an=(int)MathMax(0,MathMin(ANNEES-1,m.year-2000));
+      int i=rejoues[a].i;
+      double g=rejoues[a].gain;
+      rejeuDevN[i]++;
+      rejeuAnN[an]++;
+      rejeuDevR[i]+=g;
+      rejeuAnR[an]+=g;
+      total+=g;
+      sommet=MathMax(sommet,total);
+      rejeuCreux=MathMax(rejeuCreux,sommet-total);
+      if(g>0)
+        {
+         rejeuDevG[i]++;
+         rejeuAnG[an]++;
+         suite=0;
+        }
+      else
+         suite++;
+      rejeuPire=(int)MathMax(rejeuPire,suite);
+     }
    if(n>REJEU_MAX)
-      ArrayResize(rejoues,REJEU_MAX);
+     {
+      n=REJEU_MAX;
+      ArrayResize(rejoues,n);
+     }
+   // Photos rangees par symbole : le graphique n'est ouvert qu'une fois pour chacun
+   for(int a=1; a<n; a++)
+     {
+      Rejoue y=rejoues[a];
+      int b=a-1;
+      while(b>=0 && rejoues[b].i>y.i)
+        {
+         rejoues[b+1]=rejoues[b];
+         b--;
+        }
+      rejoues[b+1]=y;
+     }
   }
 
 // Un graphique par symbole, sans rien qui montre le prix d'aujourd'hui
@@ -1317,7 +1421,14 @@ string EtatRejeu()
          o+=",";
       o+="["+IntegerToString(rejeuObjN[i])+","+IntegerToString(rejeuObjG[i])+","+DoubleToString(rejeuObjR[i],2)+"]";
      }
-   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"]}");
+   string v="";
+   for(int i=0; i<ArraySize(rejeuDevN); i++)
+      v+=(i>0 ? ",[\"" : "[\"")+Propre(noms[i])+"\","+IntegerToString(rejeuDevN[i])+","+IntegerToString(rejeuDevG[i])+","+DoubleToString(rejeuDevR[i],2)+","+IntegerToString(rejeuDevD[i])+"]";
+   string w="";
+   for(int i=0; i<ANNEES; i++)
+      if(rejeuAnN[i]>0)
+         w+=(w!="" ? ",[" : "[")+IntegerToString(2000+i)+","+IntegerToString(rejeuAnN[i])+","+IntegerToString(rejeuAnG[i])+","+DoubleToString(rejeuAnR[i],2)+"]";
+   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"],\"d\":["+v+"],\"a\":["+w+"],\"p\":["+IntegerToString(rejeuPire)+","+DoubleToString(rejeuCreux,2)+"]}");
   }
 
 //+------------------------------------------------------------------+

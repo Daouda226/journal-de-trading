@@ -74,7 +74,8 @@ inline datetime TimeGMT() { return M::maintenant; } inline datetime TimeLocal() 
 inline void TimeToStruct(datetime t, MqlDateTime &x) { time_t u = t; tm g; gmtime_r(&u, &g); x.year = g.tm_year + 1900; x.hour = g.tm_hour; x.day_of_week = g.tm_wday; }
 inline datetime StringToTime(string s) { tm g{}; sscanf(s.c_str(), "%d.%d.%d %d:%d", &g.tm_year, &g.tm_mon, &g.tm_mday, &g.tm_hour, &g.tm_min); g.tm_year -= 1900; g.tm_mon--; return timegm(&g); }
 inline long long AccountInfoInteger(int k) { return k == ACCOUNT_TRADE_MODE ? (M::reel ? 2 : 0) : k == ACCOUNT_LOGIN ? 12345 : k == ACCOUNT_MARGIN_MODE ? (M::hedge ? 2 : 0) : 1; } inline double AccountInfoDouble(int) { return M::solde; } inline string AccountInfoString(int) { return "USD"; }
-inline bool TerminalInfoInteger(int k) { return k == TERMINAL_CONNECTED ? M::connecte : M::algo; } inline int MQLInfoInteger(int k) { return k == MQL_TESTER ? M::test : M::algo; }
+namespace M { inline int maxBarres = 0; } enum { TERMINAL_MAXBARS = 7001 };
+inline int TerminalInfoInteger(int k) { return k == TERMINAL_MAXBARS ? M::maxBarres : k == TERMINAL_CONNECTED ? M::connecte : M::algo; } inline int MQLInfoInteger(int k) { return k == MQL_TESTER ? M::test : M::algo; }
 inline datetime TimeCurrent() { return M::maintenant + M::decalage; } inline double MathAbs(double x) { return std::fabs(x); }
 inline datetime iTime(string s, int p, int k) { Symb &x = M::symboles[s]; if (x.rates.empty()) return M::bougie; int n = p == PERIOD_H4 ? x.t4.size() : x.rates.size(); return k < 0 || k >= n ? 0 : p == PERIOD_H4 ? x.t4[n - 1 - k] : x.rates[n - 1 - k].time; }
 inline int iBarShift(string s, int p, datetime t, bool) { Symb &x = M::symboles[s]; int n = p == PERIOD_H4 ? x.t4.size() : x.rates.size(); for (int k = 0; k < n; k++) if (iTime(s, p, k) <= t) return k; return -1; }
