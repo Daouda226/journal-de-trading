@@ -3,7 +3,7 @@ const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c
 const F=['actif','sens','ut','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
 const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trader','trade','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
 let ia=null,moi=null;
-let enLigne=false,uid=null,trades=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,photo2=null,photo2Id=null,mouv=[],base=[],attente=[],envoi=false,vPhoto=null,vUrl='',prep=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
+let enLigne=false,uid=null,trades=[],rejoues=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,photo2=null,photo2Id=null,mouv=[],base=[],attente=[],envoi=false,vPhoto=null,vUrl='',prep=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
 const num=v=>{const n=parseFloat(String(v??'').replace(/[\s\u202f]/g,'').replace(',','.'));return Number.isFinite(n)?n:null};
 const money=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' '+rules.dev;
 const cls=n=>n>0?'win':n<0?'loss':'';
@@ -25,7 +25,7 @@ const ALIAS={OR:'XAUUSD',GOLD:'XAUUSD',XAU:'XAUUSD',ARGENT:'XAGUSD',SILVER:'XAGU
 const CODES='EUR USD GBP JPY CHF AUD NZD CAD XAU XAG BTC ETH ZAR SGD HKD NOK SEK DKK PLN MXN TRY CNH XOF'.split(' '),COURANTES='EUR/USD GBP/USD USD/JPY USD/CHF AUD/USD NZD/USD USD/CAD EUR/GBP EUR/JPY GBP/JPY XAU/USD BTC/USD'.split(' '),PLUS={'XAU/USD':' (or)','XAG/USD':' (argent)','BTC/USD':' (bitcoin)'};
 const classer=v=>{const s=String(v??'').trim().toUpperCase(),b=s.replace(/[^A-Z0-9]/g,''),k=ALIAS[b]||b||s;return k.length===6&&CODES.includes(k.slice(0,3))&&CODES.includes(k.slice(3))?k.slice(0,3)+'/'+k.slice(3):k};
 let cat='';
-const devises=()=>{const n={};for(const t of trades)n[t.actif]=(n[t.actif]||0)+1;return Object.entries(n).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))};
+const devises=(l=trades)=>{const n={};for(const t of l)n[t.actif]=(n[t.actif]||0)+1;return Object.entries(n).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))};
 // Même liste dans Trader et dans Mes trades ; une devise nouvelle ne s'ajoute que dans Mes trades
 function listerDevises(v=$('actif').value){remplirDevises('actif',v,true);$('autreL').hidden=v!=='autre'}
 const listerV=(v=$('vActif').value)=>remplirDevises('vActif',v,false);
@@ -201,7 +201,7 @@ $('bCmp').onclick=async()=>{
     st('Lecture du graphique…');
     const img=vPhoto.petite; // l'IA reçoit la petite copie, plus rapide
     await describeMissing(c.signal);
-    const cand=closed().filter(t=>t.sig&&t.sens===sens&&t.actif===act&&t.ut===ut&&t.id!==edit).slice(0,150);
+    const cand=[...closed(),...rejoues].sort((x,y)=>String(y.date).localeCompare(x.date)).filter(t=>t.sig&&t.sens===sens&&t.actif===act&&t.ut===ut&&t.id!==edit).slice(0,150);
     st(`Recherche parmi ${cand.length} trade${cand.length>1?'s':''} ${act} ${ut} à ${sens==='achat'?'l’achat':'la vente'}…`);
     const r=await B.analyse('chercher',[img],cand.map(t=>t.sig),c.signal);
     if(me!==run)return;
@@ -224,7 +224,7 @@ $('bCmp').onclick=async()=>{
 function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
 // Taux à dépasser pour gagner de l'argent, d'après la taille moyenne des gains et des pertes
 function seuilRentable(groupe){
-  if(rules.auto!==false)for(const[l,de]of[[groupe,'groupe'],[closed(),'tous']]){
+  if(rules.auto!==false)for(const[l,de]of[[groupe,'groupe'],[[...closed(),...rejoues],'tous']]){
     const g=l.filter(t=>t.resu==='gagne'&&t.pnl>0).map(t=>t.pnl),p=l.filter(t=>t.resu==='perdu'&&t.pnl<0).map(t=>-t.pnl),m=a=>a.reduce((x,y)=>x+y,0)/a.length;
     if(g.length>4&&p.length>4)return{v:Math.max(1,Math.min(99,m(p)/(m(p)+m(g))*100)),de}
   }
@@ -236,9 +236,9 @@ function verdict(m,cand){
   else if(bas>se.v&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p='L’écart est assez net pour ne pas être un simple hasard. Entrée possible si votre plan est respecté, avec votre stop et votre risque.'}
   else if(haut<se.v){c='no';h='À éviter selon vos règles';p=`Même avec la marge d’erreur, le taux de réussite reste sous les ${seuil} % nécessaires.`}
   else{h='Pas concluant';p=bas>se.v?'Le taux est bon, mais ces trades ne vous ont pas rapporté au total.':'Ces trades ne permettent pas de trancher : le résultat peut venir du hasard. Appuyez-vous sur votre plan, pas sur cet avis.'}
-  avis={titre:h,n:s.n,taux:s.rate};
+  const rj=k.filter(x=>x.t.rejeu&&x.t.resu!=='neutre').length;avis={titre:h,n:s.n,taux:s.rate};
   const ligne=(l,v)=>`<div><dt>${l}</dt><dd>${v}</dd></div>`;
-  const chif=s.n?`<dl class="chif">${ligne('Trades semblables',`${s.n}`)}${ligne('Réussis',`${s.g} sur ${s.n}, soit ${s.rate} %`)}${ligne('Taux nécessaire',seuil+' %')}${ligne('Vrai taux probable',`${Math.round(bas)} à ${Math.round(haut)} %`)}${s.nv?ligne('Résultat cumulé',esc(money(s.sum))):''}${tous.n>s.n?ligne(`Tous vos trades ${esc(ctx)}`,`${tous.rate} % sur ${tous.n}`):''}</dl>`:'';
+  const chif=s.n?`<dl class="chif">${ligne('Trades semblables',`${s.n}${rj?`, dont ${rj} du Rejeu`:''}`)}${ligne('Réussis',`${s.g} sur ${s.n}, soit ${s.rate} %`)}${ligne('Taux nécessaire',seuil+' %')}${ligne('Vrai taux probable',`${Math.round(bas)} à ${Math.round(haut)} %`)}${s.nv?ligne('Résultat cumulé',esc(money(s.sum))):''}${tous.n>s.n?ligne(`Tous vos trades ${esc(ctx)}`,`${tous.rate} % sur ${tous.n}`):''}</dl>`:'';
   const origine=!s.n?'':se.de==='regle'?'Le taux nécessaire est votre réglage. ':`Le taux nécessaire vient de vos gains et pertes moyens${se.de==='tous'?', tous trades confondus':''}. `;
   $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p>${chif}</div><p class="mute" style="margin-top:10px">${origine}Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>`;
   $('res').hidden=false;
@@ -297,7 +297,9 @@ const vueDe=(a,k)=>{if(!a[k])return'';const c=a.id+k;if(!vues.has(c))vues.set(c,
 async function lireAttente(){
   const qui=uid;let l=[];try{l=await Attente.liste(qui)}catch{}if(uid!==qui)return;
   attente=l;for(const[c,u]of vues)if(!l.some(a=>c.startsWith(a.id))){URL.revokeObjectURL(u);vues.delete(c)}
-  trades=[...l.filter(a=>!base.some(t=>t.id===a.id)).map(a=>({...a.doc,id:a.id,attente:true,erreur:a.erreur,vue:vueDe(a,'photo'),vue2:vueDe(a,'photo2')})),...base].sort((x,y)=>String(y.date).localeCompare(x.date));
+  // Les trades rejoués servent à la comparaison, jamais au Bilan ni au capital
+  rejoues=base.filter(t=>t.rejeu);
+  trades=[...l.filter(a=>!base.some(t=>t.id===a.id)).map(a=>({...a.doc,id:a.id,attente:true,erreur:a.erreur,vue:vueDe(a,'photo'),vue2:vueDe(a,'photo2')})),...base.filter(t=>!t.rejeu)].sort((x,y)=>String(y.date).localeCompare(x.date));
 }
 async function envoyer(){
   if(envoi||!enLigne||!attente.length)return;envoi=true;const qui=uid;let n=0;
@@ -320,14 +322,16 @@ function load(id){
 }
 
 // Historique
-const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return trades.filter(t=>(!cat||t.actif===cat)&&(!$('fu').value||t.ut===$('fu').value)&&(!r||t.resu===r)&&(!q||[t.actif,t.com,...(t.erreurs||[])].join(' ').toLowerCase().includes(q)))};
+let voirRejoues=false;
+const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return(voirRejoues?rejoues:trades).filter(t=>(!cat||t.actif===cat)&&(!$('fu').value||t.ut===$('fu').value)&&(!r||t.resu===r)&&(!q||[t.actif,t.com,...(t.erreurs||[])].join(' ').toLowerCase().includes(q)))};
 function drawList(){
   const a=pool();
-  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t"><div class="ph">${t.photo2||t.vue2?`<figure>${pic(t.photo,t.vue)}<figcaption>Entrée</figcaption></figure><figure>${pic(t.photo2,t.vue2)}<figcaption>Sortie</figcaption></figure>`:pic(t.photo,t.vue)}</div><div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3>${t.mt5?`<p class="mute">MT5${t.mt5.demo?', compte démo':''}${t.mt5.lots?` : ${t.mt5.lots.toLocaleString('fr-FR')} lot à ${t.mt5.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}`:''}${t.resu==='ouvert'&&t.mt5.ticket?'. Se clôture tout seul.':''}</p>`:''}<p class="mute">${esc(day(t.date))}${t.fin&&t.fin.slice(0,10)!==t.date.slice(0,10)?', clôturé le '+esc(day(t.fin)):''}</p>${t.attente?`<p class="${t.erreur?'loss':'mute'}">${t.erreur?'Pas encore envoyé. '+esc(ENVOI[t.erreur]||'Le serveur a refusé ce trade. Nouvel essai bientôt.'):'En attente d’Internet, gardé sur cet appareil'}</p>`:''}${t.com?`<p style="margin-top:6px"><b>Commentaires</b><br>${esc(t.com)}</p>`:''}${t.erreurs?.length?`<p style="margin-top:6px"><b>Erreurs</b><br>${esc(t.erreurs.join(', '))}</p>`:''}${t.conditions?`<p class="mute">Conditions respectées : ${t.conditions.n-t.conditions.manque.length} sur ${t.conditions.n}${t.conditions.manque.length?'. Manque : '+esc(t.conditions.manque.join(', ')):''}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}${t.attente||!fige(t)?'':(b=>b&&`<div class="row">${b}</div>`)((t.photo?'':`<button data-ph="photo" data-id="${esc(t.id)}">Ajouter la photo d’entrée</button>`)+(t.photo2?'':`<button data-ph="photo2" data-id="${esc(t.id)}">Ajouter la photo de sortie</button>`)+(t.mt5?.auto&&!t.mt5.complete?`<button data-cpl="${esc(t.id)}">Ajouter erreurs et commentaire</button>`:''))}${fige(t)&&!t.erreur?'':`<div class="row">${t.attente?'':`<button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button>`}<button data-rm="${esc(t.id)}">Supprimer</button></div>`}</div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
+  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t"><div class="ph">${t.photo2||t.vue2?`<figure>${pic(t.photo,t.vue)}<figcaption>Entrée</figcaption></figure><figure>${pic(t.photo2,t.vue2)}<figcaption>Sortie</figcaption></figure>`:pic(t.photo,t.vue)}</div><div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3>${t.rejeu?`<p class="mute">Rejeu du passé : ${t.rejeu.r>0?'+':'−'}${Math.abs(t.rejeu.r).toLocaleString('fr-FR',{maximumFractionDigits:1})} fois le risque</p>`:''}${t.mt5?`<p class="mute">MT5${t.mt5.demo?', compte démo':''}${t.mt5.lots?` : ${t.mt5.lots.toLocaleString('fr-FR')} lot à ${t.mt5.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}`:''}${t.resu==='ouvert'&&t.mt5.ticket?'. Se clôture tout seul.':''}</p>`:''}<p class="mute">${esc(day(t.date))}${t.fin&&t.fin.slice(0,10)!==t.date.slice(0,10)?', clôturé le '+esc(day(t.fin)):''}</p>${t.attente?`<p class="${t.erreur?'loss':'mute'}">${t.erreur?'Pas encore envoyé. '+esc(ENVOI[t.erreur]||'Le serveur a refusé ce trade. Nouvel essai bientôt.'):'En attente d’Internet, gardé sur cet appareil'}</p>`:''}${t.com?`<p style="margin-top:6px"><b>Commentaires</b><br>${esc(t.com)}</p>`:''}${t.erreurs?.length?`<p style="margin-top:6px"><b>Erreurs</b><br>${esc(t.erreurs.join(', '))}</p>`:''}${t.conditions?`<p class="mute">Conditions respectées : ${t.conditions.n-t.conditions.manque.length} sur ${t.conditions.n}${t.conditions.manque.length?'. Manque : '+esc(t.conditions.manque.join(', ')):''}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}${t.attente||!fige(t)?'':t.rejeu?'':(b=>b&&`<div class="row">${b}</div>`)((t.photo?'':`<button data-ph="photo" data-id="${esc(t.id)}">Ajouter la photo d’entrée</button>`)+(t.photo2?'':`<button data-ph="photo2" data-id="${esc(t.id)}">Ajouter la photo de sortie</button>`)+(t.mt5?.auto&&!t.mt5.complete?`<button data-cpl="${esc(t.id)}">Ajouter erreurs et commentaire</button>`:''))}${fige(t)&&!t.erreur?'':`<div class="row">${t.attente?'':`<button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button>`}<button data-rm="${esc(t.id)}">Supprimer</button></div>`}</div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
     :`<div class="empty"><h3>${trades.length?'Aucun trade ne correspond':loaded?'Votre historique est vide':'Chargement…'}</h3>${loaded&&!trades.length?'<p>Commencez par saisir vos anciens trades avec leur photo : la comparaison devient utile à partir de quelques dizaines de trades clôturés.</p>':''}</div>`;
   $('more').hidden=a.length<=shown;
 }
 $('q').oninput=$('fr').onchange=$('fu').onchange=()=>{shown=40;drawList()};$('cats').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;cat=b.dataset.cat;shown=40;for(const x of $('cats').children)x.setAttribute('aria-pressed',x===b);drawList()};
+$('hRej').onchange=()=>{voirRejoues=$('hRej').checked;shown=40;draw()};
 $('more').onclick=()=>{shown+=40;drawList()};
 $('list').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;if(b.dataset.ed)return load(b.dataset.ed);if(b.dataset.ph){pourPhoto=b;return ordi?ouvrirPhoto(b):$('hPick').click()}if(b.dataset.cpl)return ouvrirCpl(b.dataset.cpl);
@@ -519,9 +523,9 @@ const ERRMT={mt5_ancien:'MT5 suit encore votre ancien plan. Installez le nouveau
 // Conditions pas encore cochées. Elles valent pour une devise et un sens : en changer les décoche.
 const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('conds',mesConds(),[]);
 $('conds').addEventListener('change',()=>voirMt());
-async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;const n0=mt?.suivis;mt=x;mtLe=Date.now();if(n0!==undefined&&n0!==x.suivis)charger();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
+async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;const n0=mt?.suivis;const r0=mt?.rejeu;mt=x;mtLe=Date.now();if(REJ(r0)&&(!REJ(x.rejeu)||x.rejeu.fait>=(rejeuLu||0)+10)){rejeuLu=x.rejeu?.fait;charger()}if(n0!==undefined&&n0!==x.suivis)charger();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
 function voirMt(){
-  nomCapture();voirAidePhoto();
+  nomCapture();voirAidePhoto();voirRejeu();
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
   $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':!e.plan?'MT5 suit encore votre ancien plan. Installez le nouveau programme : les ordres sont bloqués en attendant.':e.blocage?'Ordres bloqués : '+e.blocage+'.':e.pause?'Ordres bloqués : '+e.pause+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;
@@ -544,6 +548,26 @@ function voirMt(){
   }
   $('mtM').textContent=mtDit;
 }
+// Rejeu du passé
+const REJ=r=>['attente','cours'].includes(r?.statut),ETAPES=['Cassures des bandes','Entre 7h et 14h GMT','Dans le sens de la tendance H4','Bandes resserrées','RSI M30 dans la zone','Bougie assez grande et pleine','Sans annonce proche','Sans trade déjà ouvert sur la devise','Trades terminés'];
+let rejeuLu=0,rejeuDit='',effaceRejeu=false;
+function voirRejeu(){
+  const r=mt?.rejeu,en=REJ(r),ok=!!mt?.connecte&&enLigne;$('rj-bloc').hidden=!mt?.lie&&!rejoues.length;if($('rj-bloc').hidden)return;
+  $('rj-ok').hidden=en||rejoues.length>0;$('rj-ok').disabled=!ok||!mt.etat?.rejeu||effaceRejeu;$('rj-l').hidden=en||rejoues.length>0;$('rj-stop').hidden=!en;$('rj-non').hidden=en||!rejoues.length&&!r;$('rj-non').disabled=!enLigne||effaceRejeu;
+  $('rj-msg').textContent=rejeuDit||(en?!ok?'MT5 ne répond plus. Le Rejeu reprendra quand il sera rouvert.':r.statut==='attente'?'MT5 va commencer…':r.etape===1?`MT5 lit les prix passés, devise ${Math.min(r.k+1,mt.etat.symboles.length)} sur ${mt.etat.symboles.length}. Cela peut prendre quelques minutes.`:`Photo ${Math.min(r.fait+1,r.total)} sur ${r.total}. Gardez MT5 ouvert.`:
+    r?.statut==='erreur'?'Le Rejeu s’est arrêté : '+r.m+'.':r?.statut==='arret'?'Rejeu arrêté.':r?.statut==='fini'?`Rejeu terminé sur ${r.mois} mois.${r.rates?` ${r.rates} trade${r.rates>1?'s':''} sans photo, laissé${r.rates>1?'s':''} de côté.`:''}${r.total?'':' Aucun trade ne respecte toutes les règles.'}`:!ok?'Ouvrez MT5 avec le programme actif pour lancer le Rejeu.':!mt.etat.rejeu?'Installez le nouveau programme MT5 pour utiliser le Rejeu.':'Prêt. MT5 doit rester ouvert pendant le Rejeu.');
+  const g={};for(const t of rejoues)(g[t.actif]||=[]).push(t);
+  const R=l=>{const x=l.reduce((n,t)=>n+t.rejeu.r,0);return(x>0?'+':x<0?'−':'')+Math.abs(x).toLocaleString('fr-FR',{maximumFractionDigits:1})},rang=(n,l,b)=>{const s=stats(l);return `<tr><td>${b?`<b>${n}</b>`:n}</td><td>${s.n}</td><td>${s.rate} %</td><td>${R(l)}</td></tr>`};
+  let h='';if(rejoues.length){const s=stats(rejoues),[bas,haut]=fourchette(s.g,s.n),v=seuilRentable(rejoues).v,q=Math.round(v);
+    h=`<table><thead><tr><th scope="col">Devise</th><th scope="col">Trades</th><th scope="col">Réussis</th><th scope="col">Résultat, en fois le risque</th></tr></thead><tbody>${Object.entries(g).sort((a,b)=>b[1].length-a[1].length).map(([n,l])=>rang(esc(n),l)).join('')}${rang('Total',rejoues,true)}</tbody></table><p style="margin-top:10px"><b>${s.n<20?'Trop peu de trades pour conclure.':bas>v?'Résultat encourageant.':haut<v?'Le plan perd de l’argent sur cette période.':'Pas encore concluant.'}</b> Taux nécessaire : environ ${q} %. Vrai taux probable : entre ${Math.round(bas)} et ${Math.round(haut)} %.</p>`}
+  if(r?.filtres?.length===9&&r.filtres[0]&&!en)h+=`<details style="margin-top:10px"><summary>Combien de signaux chaque règle garde</summary><table><tbody>${ETAPES.map((e,i)=>`<tr><td>${e}</td><td>${r.filtres[i].toLocaleString('fr-FR')}</td></tr>`).join('')}</tbody></table></details>`;
+  if($('rj-res').dataset.h!==h){$('rj-res').dataset.h=h;$('rj-res').innerHTML=h}
+}
+const ERRJ={mt5_absent:'MT5 ne répond pas. Ouvrez-le avec le programme actif.',mt5_ancien:'Installez le nouveau programme MT5.',rejeu_existe:'Effacez d’abord les trades du Rejeu précédent.'};
+const agirRejeu=async f=>{const qui=uid;try{rejeuDit='';await f(qui)}catch(x){if(uid===qui)rejeuDit=ERRJ[x?.code]||'Échec. Réessayez.'}if(uid===qui)voirRejeu()};
+$('rj-ok').onclick=()=>agirRejeu(async()=>{$('rj-ok').disabled=true;rejeuLu=0;mt=await B.lancerRejeu({mois:+$('rj-mois').value,tz:-new Date().getTimezoneOffset()});mtLe=Date.now()});
+$('rj-stop').onclick=()=>agirRejeu(async()=>{mt=await B.arreterRejeu();mtLe=Date.now();await charger()});
+$('rj-non').onclick=()=>{if(!deuxFois($('rj-non'),'Confirmer : effacer le Rejeu'))return;agirRejeu(async qui=>{effaceRejeu=true;try{rejeuDit='Effacement…';voirRejeu();while((await B.effacerRejeu()).reste)if(uid!==qui)return;rejeuDit='';voirRejoues=false;await charger();await chargerMt()}finally{effaceRejeu=false}})};
 // Le serveur a inscrit le trade : on y joint la photo préparée, puis on vide Trader
 let mtPhoto=null;
 async function apresOrdre(id){
@@ -563,7 +587,7 @@ $('mtO').onclick=async e=>{
     if(mtId)setTimeout(()=>{if(mtId===id){mtId='';mtEnvoi=false;voirMt()}},75000)}
   voirMt();
 };
-setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&(!$('p-trader').hidden||$('phot').open))chargerMt()},3000);
+setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&(!$('p-trader').hidden||$('phot').open||!$('p-regl').hidden))chargerMt()},3000);
 $('x-lier').onclick=async()=>{
   if(mt?.lie&&!deuxFois($('x-lier'),'Remplacer l’ancien code'))return;
   try{const c=(await B.lierMt5()).code;$('x-code').textContent=c;$('x-code').hidden=$('x-copier').hidden=false;$('x-msg').textContent='Collez ce code dans CodeLiaison, dans MT5. Il ne sera plus affiché. Ne le partagez avec personne : il permet de se faire passer pour votre MT5.';await chargerMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}
@@ -726,8 +750,9 @@ $('ia-save').onclick=()=>agirIA('Enregistrement…',async()=>{
 $('ia-suppr').onclick=()=>agirIA('Suppression…',async()=>{const f=choisie();ia=await B.supprimerCle(f);delete modeles[f];voirIA();gate();return `Clé ${NOM[f]} supprimée.`});
 function draw(){
   const s=stats(aCompter());$('k1').textContent=aCompter().length;$('k2').textContent=s.rate===null?'–':s.rate+' %';$('k3').textContent=s.nv?money(s.sum):'–';$('k4').textContent=trades.length-closed().length;
-  const ds=devises();if(!ds.some(x=>x[0]===cat))cat='';listerDevises();listerV();
-  $('cats').hidden=!ds.length;$('cats').innerHTML=[['',trades.length],...ds].map(([d,n])=>`<button type="button" data-cat="${esc(d)}" aria-pressed="${d===cat}">${esc(d||'Toutes')} (${n})</button>`).join('');
+  if(!rejoues.length)voirRejoues=false;$('hRejL').hidden=!rejoues.length;$('hRej').checked=voirRejoues;$('hRejN').textContent=`Voir les ${rejoues.length} trades du Rejeu`;
+  const lu=voirRejoues?rejoues:trades,ds=devises(lu);if(!ds.some(x=>x[0]===cat))cat='';listerDevises();listerV();voirRejeu();
+  $('cats').hidden=!ds.length;$('cats').innerHTML=[['',lu.length],...ds].map(([d,n])=>`<button type="button" data-cat="${esc(d)}" aria-pressed="${d===cat}">${esc(d||'Toutes')} (${n})</button>`).join('');
   drawList();if(!$('p-bilan').hidden)drawBilan();voirAlerte();gate();
   const an=$('z-an').value,ans=[...new Set(trades.map(t=>t.date.slice(0,4)))].sort().reverse();$('z-an').innerHTML='<option value="">Tout</option>'+ans.map(x=>`<option>${esc(x)}</option>`).join('');$('z-an').value=ans.includes(an)?an:'';
 }
@@ -767,7 +792,7 @@ async function ouvrir(id){
 }
 function quitter(){
   vPhoto=null;  try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  const reste=attente.length;uid=null;$('phot').close();news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();viderTrader();listerV('');$('vSens').value='achat';$('vUt').value='M30';showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
+  const reste=attente.length;uid=null;$('phot').close();news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];rejoues=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();viderTrader();listerV('');$('vSens').value='achat';$('vUt').value='M30';showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
   if(reste)$('inMsg').textContent=`${reste} trade${reste>1?'s attendent':' attend'} sur cet appareil : reconnectez-vous avec Internet pour l${reste>1?'es':'’'}${reste>1?' ':''}envoyer.`;
 }
 // Comptes

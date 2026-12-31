@@ -1,7 +1,7 @@
 // Décision : seuil tiré des gains et pertes, marge d'erreur, trois réponses, et taux d'erreur mesuré sur des trades au hasard
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), bout = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert(i >= 0 && j > i, a); return src.slice(i, j) };
-const faire = new Function(`let avis,trades=[],rules={sim:60,n:5,win:55},res={hidden:true};const $=i=>i==='res'?res:{value:i==='vActif'?'EUR/USD':i==='vUt'?'M30':'achat'},esc=x=>x,money=x=>x+' $',pic=()=>'',day=x=>x,RES={},closed=()=>trades;
+const faire = new Function(`let avis,trades=[],rejoues=[],rules={sim:60,n:5,win:55},res={hidden:true};const $=i=>i==='res'?res:{value:i==='vActif'?'EUR/USD':i==='vUt'?'M30':'achat'},esc=x=>x,money=x=>x+' $',pic=()=>'',day=x=>x,RES={},closed=()=>trades;
 ${bout('const stats=', '\n')}\n${bout('function fourchette(', "\nfunction verdict(")}\n${bout('function verdict(', '\n}\n')}\n}
 return(sem,groupe,tous,r={})=>{rules={sim:60,n:5,win:55,...r};trades=tous;verdict(sem.map(t=>({t,s:80})),groupe);return[avis.titre,res.innerHTML]}`)();
 const mk = (n, resu, pnl) => Array.from({ length: n }, () => ({ resu, pnl })), t = (g, p, G = 20, P = -10) => [...mk(g, 'gagne', G), ...mk(p, 'perdu', P)], reste = t(6, 6);

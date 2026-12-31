@@ -55,6 +55,64 @@ export async function recevoirPhoto(req, B) {
   return texteBrut('OK');
 }
 
+// ---------- Rejeu du passé : MT5 retrouve les signaux du plan dans l'historique des prix et envoie chaque trade avec sa photo.
+// État dans preferences, clé « rejeu ». statut : attente, cours, fini, arret, erreur
+const REJEU = "compte = ? and cle = 'rejeu'";
+const lireRejeu = async (B, compte) => { const r = await B.prepare(`select doc from preferences where ${REJEU}`).bind(compte).first(); return r && JSON.parse(r.doc) };
+const enMarche = "json_extract(doc, '$.statut') in ('attente', 'cours')";
+export async function lancerRejeu(B, compte, x, Erreur) {
+  const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null;
+  if (!e || !frais(l, e)) throw new Erreur('mt5_absent', 409);
+  if (!e.rejeu) throw new Erreur('mt5_ancien', 409);
+  if (![3, 6, 12, 24].includes(x.mois)) throw new Erreur('requete');
+  if (await B.prepare("select 1 as ok from journal where compte = ? and json_extract(doc, '$.rejeu') is not null limit 1").bind(compte).first()) throw new Erreur('rejeu_existe', 409);
+  // Un gain ou une perte de 1 fois le risque vaut ce que risque le compte aujourd'hui
+  const unite = Math.max(1, Math.round((e.solde || 1000) * Math.min(e.risque || 2, 2)) / 100), d = { id: randomBytes(12).toString('hex'), mois: x.mois, tz: Number.isInteger(x.tz) && Math.abs(x.tz) <= 840 ? x.tz : 0, unite, statut: 'attente', cree: Date.now(), k: 0, fait: 0, total: 0, rates: 0, filtres: [], m: '' };
+  if (!await B.prepare(`insert into preferences (compte, cle, doc) values (?1, 'rejeu', ?2) on conflict (compte, cle) do update set doc = ?2 where json_extract(preferences.doc, '$.statut') not in ('attente', 'cours') returning cle`).bind(compte, JSON.stringify(d)).first()) throw new Erreur('rejeu_existe', 409);
+}
+export const arreterRejeu = (B, compte) => B.prepare(`update preferences set doc = json_set(doc, '$.statut', 'arret') where ${REJEU} and ${enMarche}`).bind(compte).run();
+// Retire les trades rejoués par lots : à rappeler tant que reste est vrai
+export async function effacerRejeu(B, compte, effacerPhoto) {
+  await arreterRejeu(B, compte);
+  const l = (await B.prepare("select id, json_extract(doc, '$.photo') as photo from journal where compte = ? and json_extract(doc, '$.rejeu') is not null limit 12").bind(compte).all()).results;
+  for (const t of l) { const p = t.photo && await B.prepare('select id, lieu, ref from photos where compte = ? and id = ?').bind(compte, t.photo).first(); if (p) await effacerPhoto(p); await B.prepare('delete from journal where compte = ? and id = ?').bind(compte, t.id).run() }
+  if (l.length === 12) return true;
+  await B.prepare(`delete from preferences where ${REJEU}`).bind(compte).run(); return false;
+}
+// Description du signal, faite avec les mesures de MT5 : aucun appel à l'IA
+function decrire(achat, v) {
+  const [r4, pente, r30, taille, corps] = v, n = (x, d) => x.toFixed(d).replace('.', ',');
+  return `Tendance H4 ${achat ? 'haussière' : 'baissière'} : RSI (34) à ${n(r4, 0)}, clôture ${achat ? 'au-dessus' : 'en dessous'} de la bande du milieu, qui ${achat ? 'monte' : 'descend'} de ${n(Math.abs(pente), 1)} ATR en 5 bougies (${Math.abs(pente) >= 1 ? 'pente forte' : Math.abs(pente) >= .5 ? 'pente nette' : 'pente douce'}). En M30, bandes de Bollinger resserrées pendant au moins 5 bougies, puis la dernière bougie clôture ${achat ? 'au-dessus de la bande supérieure' : 'en dessous de la bande inférieure'}. Bougie de cassure ${achat ? 'haussière' : 'baissière'} de ${n(taille, 1)} ATR, corps de ${n(corps, 0)} % (${taille >= 2 ? 'très grande' : taille >= 1.4 ? 'grande' : 'moyenne'}). RSI M30 à ${n(r30, 0)}, ${achat ? 'en hausse' : 'en baisse'}.`;
+}
+export async function recevoirRejoue(req, B, ajouter) {
+  const l = await parCode(req, B); if (!l) return texteBrut('REFUS', 401);
+  const d = await lireRejeu(B, l.compte); if (!d || d.id !== req.headers.get('X-Rejeu') || !['attente', 'cours'].includes(d.statut)) return texteBrut('FINI', 410);
+  const c = (req.headers.get('X-Trade') || '').split('|'), [sym, sens] = c, v = c.slice(2).map(Number), [t, fin, prix, stop, objectif, sortie, r, ...mesures] = v;
+  if (c.length !== 14 || !sym || sym.length > 30 || !['achat', 'vente'].includes(sens) || !v.every(Number.isFinite) || !(t > 1e9 && fin >= t && fin < Date.now() / 1000 + 86400) || Math.abs(r) > 100) return texteBrut('ERREUR', 400);
+  // Le même trade renvoyé garde le même numéro : pas de doublon
+  const h = createHash('sha256').update([l.compte, d.id, sym, sens, t].join('|')).digest('hex'), id = `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  if (await B.prepare('select 1 as ok from journal where compte = ? and id = ?').bind(l.compte, id).first()) return texteBrut('OK');
+  if (Number(req.headers.get('Content-Length')) > 600_000) return texteBrut('TROP GRAND', 413);
+  let photo; try { photo = await ajouter(l.compte, new Uint8Array(await req.arrayBuffer())) } catch (e) {
+    const m = { quota_compte: 'La place pour vos photos est pleine', stockage_plein: 'Le stockage des photos est plein pour aujourd’hui' }[e?.code]; if (!m) throw e;
+    await B.prepare(`update preferences set doc = json_set(doc, '$.statut', 'erreur', '$.m', ?2) where compte = ?1 and cle = 'rejeu'`).bind(l.compte, m).run(); return texteBrut('FINI', 410);
+  }
+  const quand = s => new Date(s * 1000 + d.tz * 6e4).toISOString().slice(0, 16), pnl = Math.round(r * d.unite * 100) / 100 || (r > 0 ? .01 : -.01);
+  const doc = { actif: devise(sym), sens, ut: 'M30', strat: '', entree: prix, sl: stop, tp: objectif, date: quand(t), resu: r > 0 ? 'gagne' : 'perdu', pnl, com: '', photo, sig: decrire(sens === 'achat', mesures), avis: null, fin: quand(fin), photo2: null, erreurs: [], conditions: null, rejeu: { r, sortie } };
+  await B.prepare('insert into journal (compte, id, date, doc) values (?, ?, ?, ?) on conflict (compte, id) do nothing').bind(l.compte, id, doc.date, JSON.stringify(doc)).run();
+  return texteBrut('OK');
+}
+// Avancement reçu avec chaque échange ; rend la ligne à envoyer à MT5
+async function suivreRejeu(B, compte, x) {
+  const d = await lireRejeu(B, compte), en = d && ['attente', 'cours'].includes(d.statut), r = x.rejeu && typeof x.rejeu === 'object' ? x.rejeu : null, id = texte(r?.id, 40), entier = v => Number.isInteger(v) && v >= 0 ? Math.min(v, 1e6) : 0;
+  if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'ARRET|' + id : null;
+  if (!en) return null;
+  if (!r) return `REJEU|${d.id}|${d.mois}`;
+  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], m };
+  if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare(`update preferences set doc = ? where ${REJEU} and json_extract(doc, '$.id') = ? and ${enMarche}`).bind(JSON.stringify(n), compte, d.id).run();
+  return null;
+}
+
 // Appelé par le programme MT5, toutes les 3 secondes pendant les horaires du plan
 export async function echanger(req, B, fond) {
   const reponse = texteBrut, l = await parCode(req, B);
@@ -62,7 +120,7 @@ export async function echanger(req, B, fond) {
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
-  const etat = { photo: x.v >= 3, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { photo: x.v >= 3, rejeu: x.v >= 5, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
@@ -85,6 +143,7 @@ export async function echanger(req, B, fond) {
     if (c && c.cree < t - 3e5) await B.prepare('delete from captures where compte = ? and id = ?').bind(l.compte, c.id).run();
     else if (c?.statut === 'attente' && c.cree > t - DEMANDE) { await B.prepare("update captures set statut = 'envoye' where compte = ? and id = ?").bind(l.compte, c.id).run(); lignes.push('PHOTO|' + c.id + '|' + c.demande) }
   }
+  if (x.v >= 5) { const r = await suivreRejeu(B, l.compte, x); if (r) lignes.push(r) }
   return reponse(lignes.join('\n'));
 }
 // Le trade ouvert entre dans le journal, puis se clôture avec le vrai résultat du courtier
@@ -122,7 +181,8 @@ export async function vue(B, compte) {
   const e = l.etat ? JSON.parse(l.etat) : null, o = await B.prepare('select id, doc, statut, cree, reponse from ordres where compte = ? and cree > ? order by cree desc limit 1').bind(compte, Date.now() - 6e5).first(), n = (await B.prepare('select count(*) as n from suivis where compte = ?').bind(compte).first()).n;
   const statut = o && (o.statut === 'attente' && o.cree < Date.now() - VALIDE ? 'expire' : o.statut === 'envoye' && o.cree < Date.now() - 60_000 ? 'inconnu' : o.statut);
   if (e) delete e.annonces;
-  return { lie: true, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
+  const rj = await lireRejeu(B, compte);
+  return { lie: true, rejeu: rj ? { ...rj, id: undefined } : null, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
 }
 // journal : trade déjà vérifié, à inscrire si l'ordre passe
 export async function commander(B, compte, x, journal, Erreur) {

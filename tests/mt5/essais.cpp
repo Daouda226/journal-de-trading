@@ -3,6 +3,8 @@
 void Afficher(); void Garder(); bool DansHoraires(); void Echanger(); void Controler(ulong); void Executer(string, string, bool, double); bool EnTest(); void Tester(); datetime HeureGmt(); bool MarcheOuvert(string); string Verifier(int, bool); string ToutBon(); double StopTest(int, bool); bool Lire(int, int, int, Tab<double> &);
 void PreparerPhoto(string, string, string); void ContinuerPhoto(); void FinirPhoto(); void Photographier(long); void EnvoyerErreur(string); void Transmettre(string, Tab<char> &); bool LirePeriode(string, ENUM_TIMEFRAMES &);
 double StopPlan(int, bool); bool PlaceLibre(string, ulong); string Pause(); bool EstOr(string); long Decalage();
+bool LireA(int, int, int, int, Tab<double> &); double StopA(int, bool, int, double); bool HeureDuPlan(datetime); bool SansAnnonceA(string, datetime); string Signal(int, bool, int, int); bool PrendreImage(long, int, int, Tab<char> &);
+struct Rejoue; void LancerRejeu(string, int); void FinirRejeu(); void ContinuerRejeu(); bool HistoriquePret(int); bool Ete(datetime); datetime DernierDimanche(int, int); long DecalagePasse(datetime); bool Rejouer(int); bool Denouer(Rejoue &, Tab<MqlRates> &, int, int, int, double); string Mesures(int, bool, int, int, double, double); void Classer(); bool OuvrirGraphique(int); void EnvoyerRejoue(); string EtatRejeu();
 #include "programme.inc"
 int faits = 0;
 bool FILE_EXISTE(const char *f) { FILE *x = fopen(f, "r"); if (x) fclose(x); return x; }
@@ -17,6 +19,23 @@ Symb signal(bool achat) {
 }
 void neuf(bool achat = true) { M::symboles.clear(); M::handles.clear(); M::positions.clear(); M::alertes.clear(); M::annonces = {{"USD", {M::maintenant + M::decalage + 86400, 3}}}; M::calendrier = M::algo = M::hedge = true; M::reel = M::refus = false; M::solde = 1000; M::maintenant = 1798624800; M::minStops = 0;
   M::symboles["EURUSD"] = signal(achat); calendrierVu = 0; resultats = ""; ArrayResize(aControler, 0); ArrayResize(suivis, 0); M::histoire.clear(); M::histoOk = true; pauseVue = 0; M::test = false; M::connecte = true; TestStop = 1; RisquePourcent = 2; AutoriserCompteReel = GardienActif = false; Symboles = "EURUSD"; VRAI(OnInit() == INIT_SUCCEEDED); }
+// Marché au hasard, avec des périodes calmes et des tendances ; indicateurs calculés comme MT5
+Symb marche(int n, unsigned graine, datetime fin) {
+  Symb x; std::vector<MqlRates> r; double p = 1.1, tend = 0; auto h = [&] { graine = graine * 1103515245u + 12345u; return ((graine >> 8) & 0xffff) / 65536.0 - .5; };
+  std::vector<datetime> ts; for (datetime t = fin - fin % 1800; (int)ts.size() < n + 1; t -= 1800) { int j = (t / 86400 + 4) % 7; if (j != 0 && j != 6) ts.insert(ts.begin(), t); }
+  for (int i = 0; i <= n; i++) { if (i % 160 == 0) tend = h() * .00012; bool calme = i % 40 > 8 && i % 40 < 26; double v = calme ? .0002 : .0012, o = p; p += h() * v + tend + (i % 40 == 26 ? (tend > 0 ? .0011 : -.0011) : 0); double hi = std::max(o, p) + std::fabs(h()) * v * .3, lo = std::min(o, p) - std::fabs(h()) * v * .3; r.push_back({ts[i], o, hi, lo, p, 0, 12, 0}); }
+  auto ind = [](std::vector<MqlRates> &b, Bande &bd, std::vector<double> &rsi, std::vector<double> &atr) { double g = 0, q = 0, tr = 0; for (size_t i = 0; i < b.size(); i++) {
+      double s = 0, e = 0; if (i >= 19) { for (int k = 0; k < 20; k++) s += b[i - k].close; s /= 20; for (int k = 0; k < 20; k++) e += std::pow(b[i - k].close - s, 2); e = std::sqrt(e / 20); } else s = b[i].close; bd.mil.push_back(s); bd.haut.push_back(s + 2 * e); bd.bas.push_back(s - 2 * e);
+      double d = i ? b[i].close - b[i - 1].close : 0; g = (g * 33 + std::max(d, 0.)) / 34; q = (q * 33 + std::max(-d, 0.)) / 34; rsi.push_back(g + q > 0 ? 100 * g / (g + q) : 50); tr = (tr * 13 + (i ? std::max(b[i].high, b[i - 1].close) - std::min(b[i].low, b[i - 1].close) : b[i].high - b[i].low)) / 14; atr.push_back(tr); } };
+  x.rates = r; std::vector<MqlRates> f(r.begin(), r.end() - 1), q; for (auto &b : r) { datetime t = b.time - b.time % 14400; if (q.empty() || q.back().time != t) q.push_back({t, b.open, b.high, b.low, b.close, 0, 0, 0}); else { q.back().high = std::max(q.back().high, b.high); q.back().low = std::min(q.back().low, b.low); q.back().close = b.close; } }
+  for (auto &b : q) x.t4.push_back(b.time); q.pop_back(); ind(f, x.b30, x.r30, x.atr); ind(q, x.b4, x.r4, x.atr4); for (auto &b : q) x.c4.push_back(b.close); for (auto &b : f) { x.c30.push_back(b.close); x.o30.push_back(b.open); x.h30.push_back(b.high); x.l30.push_back(b.low); }
+  x.bid = r.back().close; x.ask = x.bid + .00012; return x;
+}
+// Le même marché tel que MT5 le voyait à l'ouverture de la bougie k
+Symb couper(const Symb &x, int k) {
+  Symb y = x; y.rates.resize(k + 1); datetime t = y.rates[k].time; for (auto v : {&y.b30.mil, &y.b30.haut, &y.b30.bas, &y.r30, &y.atr, &y.c30, &y.o30, &y.h30, &y.l30}) v->resize(k);
+  int n4 = 0; while (n4 < (int)x.t4.size() && x.t4[n4] <= t) n4++; y.t4.resize(n4); for (auto v : {&y.b4.mil, &y.b4.haut, &y.b4.bas, &y.r4, &y.atr4, &y.c4}) if ((int)v->size() > n4 - 1) v->resize(n4 - 1); return y;
+}
 string V(bool a) { return Verifier(0, a); }
 int main(int argc, char **argv) {
   const string B = "111111111";
@@ -74,11 +93,35 @@ int main(int argc, char **argv) {
     M::pret = 0; PreparerPhoto("p3", "EURUSD", "D1"); for (int i = 0; i < 5; i++) ContinuerPhoto(); VRAI(recu.size() == 3 && quel("text/plain") && M::graphs.size() == 3); M::pret = 1;
     PreparerPhoto("p4", "GBPUSD", "M30"); VRAI(quel("text/plain")); PreparerPhoto("p5", "EURUSD", "M7"); VRAI(quel("text/plain")); M::photoOk = false; PreparerPhoto("p6", "EURUSD", "M30"); VRAI(quel("text/plain") && quel("p6")); M::photoOk = true;
     PreparerPhoto("p7", "EURUSD", "W1"); OnDeinit(0); VRAI(M::graphs.size() == 3 && recu.size() == 6); M::web = nullptr; M::graphs.clear(); }
+  // Rejeu : heure d'été, mêmes signaux qu'en direct, dénouement, photo arrêtée à la cassure
+  VRAI(DernierDimanche(2026, 3) == 1774746000 && DernierDimanche(2026, 10) == 1792890000 && Ete(1780000000) && !Ete(1798624800)); neuf(); VRAI(DecalagePasse(1780000000) == 10800 && DecalagePasse(1798624800) == 7200);
+  { int total = 0, compares = 0, gagnes = 0; long photos = 0; string dernier; std::vector<std::pair<string, string>> recus;
+    M::web = [&](const string &u, const string &h, const string &d, string &) { photos++; recus.push_back({h, d}); dernier = u; return 200; }; M::photo = "\x89PNG" + string(5000, 'x');
+    for (unsigned graine : {3u, 11u, 29u, 57u, 101u, 211u}) {
+      neuf(); Symb plein = marche(4300, graine, TimeTradeServer()); M::symboles["EURUSD"] = plein; M::annonces.push_back({"USD", {plein.rates[3000].time, 3}}); LancerRejeu("abc", 3); for (int k = 0; k < 5 && rejeuEtape == 1; k++) ContinuerRejeu(); VRAI(rejeuEtape >= 2);
+      VRAI(rejeuFiltres[0] > 50 && rejeuFiltres[1] > 0 && rejeuFiltres[8] == ArraySize(rejoues)); for (int k = 1; k < 9; k++) VRAI(rejeuFiltres[k] <= rejeuFiltres[k - 1]); for (int k = 1; k < ArraySize(rejoues); k++) VRAI(rejoues[k].entree < rejoues[k - 1].entree);
+      auto liste = rejoues.v; int libres = rejeuFiltres[6], avant = ArraySize(rejoues); datetime garde = M::maintenant; int trouves = 0;
+      for (int k = 4300 - (3 * 22 * 48 + 120) + 103; k < 4300; k++) for (bool a : {true, false}) {
+        M::symboles["EURUSD"] = couper(plein, k); datetime t = plein.rates[k].time; M::maintenant = t - DecalagePasse(t); calendrierOk = true; calendrierVu = M::maintenant; string v = Verifier(0, a); compares++;
+        bool direct = v.substr(0, 7) == "1111111"; if (direct) trouves++; for (auto &y : liste) if (y.entree == t && y.achat == a) VRAI(direct); M::maintenant = garde; }
+      VRAI(trouves == libres); M::symboles["EURUSD"] = plein;
+      for (auto &y : liste) { total++; gagnes += y.gain > 0; auto &R = plein.rates; int i = 0; while (R[i].time != y.entree) i++; double s = y.achat ? 1 : -1, sp = .00012, risque = (y.prix - y.stop) * s; VRAI(R[i - 1].time == y.bougie && risque > 0 && std::abs((y.objectif - y.prix) * s - 2 * risque) < 1e-9 && std::abs(y.prix - (R[i].open + (y.achat ? sp : 0))) < 1e-9);
+        for (; R[i].time < y.sortie; i++) VRAI(y.achat ? R[i].low > y.stop && R[i].high < y.objectif : R[i].high + sp < y.stop && R[i].low + sp > y.objectif); VRAI(std::abs((y.fin - y.prix) * s / risque - y.gain) < 1e-9 && y.gain <= 2.5); }
+      recus.clear(); photos = 0; int tours = 0; while (rejeuEtape == 2 && tours++ < 2000) { int f = rejeuFait; Rejoue y = f < ArraySize(rejoues) ? rejoues[f] : Rejoue(); ContinuerRejeu(); if (rejeuEtape == 2 && rejeuFait == f + 1) VRAI(plein.rates[4300 - M::photoDroite].time == y.bougie && recus.back().first.find("X-Trade: EURUSD|" + string(y.achat ? "achat" : "vente") + "|") != string::npos); }
+      VRAI(photos == avant && rejeuEtape == 3 && M::graphs.size() == (avant ? 1u : 0u) && EtatRejeu().find("\"e\":3") != string::npos); FinirRejeu(); VRAI(M::graphs.empty() && EtatRejeu() == ""); }
+    VRAI(total > 5); std::cout << "Rejeu : " << compares << " instants comparés au direct, " << total << " trades, " << gagnes << " gagnés\n";
+    // Graphique qui ne bouge pas : aucune photo fausse ; site en panne ; arrêt demandé ; historique absent
+    neuf(); Symb plein = marche(4300, 3, TimeTradeServer()); for (unsigned g = 3; ; g++) { M::symboles["EURUSD"] = plein = marche(4300, g, TimeTradeServer()); LancerRejeu("abc", 3); for (int k = 0; k < 5 && rejeuEtape == 1; k++) ContinuerRejeu(); if (rejeuEtape == 2) break; FinirRejeu(); }
+    photos = 0; int n = ArraySize(rejoues); M::navigue = false; for (int i = 0; i < n * 10 + 5; i++) ContinuerRejeu(); M::navigue = true; VRAI(photos == 0 && rejeuRates == n && rejeuEtape == 3); FinirRejeu();
+    M::web = [&](const string &, const string &, const string &, string &) { return 500; }; LancerRejeu("abc", 3); for (int i = 0; i < 30; i++) ContinuerRejeu(); VRAI(rejeuEtape == 3 && rejeuMessage != "" && rejeuFait == 0); FinirRejeu();
+    M::web = [&](const string &, const string &, const string &, string &) { return 410; }; LancerRejeu("abc", 3); for (int i = 0; i < 6; i++) ContinuerRejeu(); VRAI(rejeuId == "" && M::graphs.empty());
+    neuf(); M::symboles["EURUSD"].rates.clear(); LancerRejeu("abc", 3); for (int i = 0; i < 70; i++) ContinuerRejeu(); VRAI(rejeuEtape == 3 && rejeuMessage.find("Historique") == 0); FinirRejeu(); LancerRejeu("x", 99); VRAI(rejeuId == ""); M::web = nullptr; }
   std::cout << "Programme MT5 (simulation) : " << faits << " vérifications réussies\n";
   // Bout en bout avec le vrai serveur : essais <adresse> <code> <secondes>
   if (argc > 3) {
     neuf(); M::maintenant = time(nullptr) / 60 * 60; M::annonces = {{"USD", {TimeTradeServer() + 1200, 3}}}; annoncesVues = 0; HeureDebut = 0; HeureFin = 24; MinutesAnnonce = 5; GardienActif = false; AdresseSite = argv[1]; CodeLiaison = argv[2];
     M::web = [](const string &u, const string &h, const string &d, string &r) { FILE *f = fopen("/tmp/mt5-envoi", "w"); fwrite(d.data(), 1, d.size(), f); fclose(f); string c = "curl -s --noproxy localhost -w '%{http_code}'"; for (size_t i = 0, j; (j = h.find("\r\n", i)) != string::npos; i = j + 2) c += " -H '" + h.substr(i, j - i) + "'"; c += " --data-binary @/tmp/mt5-envoi " + u; FILE *p = popen(c.c_str(), "r"); char b[999]; size_t n; while ((n = fread(b, 1, 999, p))) r.append(b, n); pclose(p); int code = r.size() >= 3 ? atoi(r.substr(r.size() - 3).c_str()) : 0; r.resize(r.size() >= 3 ? r.size() - 3 : 0); return code ? code : -1; };
+    if (argc > 4) for (unsigned g = atoi(argv[4]); ; g++) { M::symboles["EURUSD"] = marche(4300, g, TimeTradeServer()); FinirRejeu(); LancerRejeu("abc", 3); for (int k = 0; k < 5 && rejeuEtape == 1; k++) ContinuerRejeu(); int n = ArraySize(rejoues); FinirRejeu(); if (n >= 5) { std::cout << "trades " << n << std::endl; break; } }
     if (FILE *f = fopen("/tmp/mt5-photo.png", "rb")) { char b[4096]; size_t n; M::photo = ""; while ((n = fread(b, 1, 4096, f))) M::photo.append(b, n); fclose(f); }
     for (int i = 0; i < atoi(argv[3]) * 2; i++) { OnTimer(); if (i == 0) std::cout << message << std::endl; M::maintenant = time(nullptr); if (M::positions.size() && FILE_EXISTE("/tmp/mt5-fermer")) { M::histoire.push_back({M::positions[0].t, 1, 31.2, -.7, M::positions[0].lots, TimeTradeServer()}); M::positions.clear(); M::symboles["EURUSD"].r30 = {75}; std::remove("/tmp/mt5-fermer"); } std::system("sleep 0.5"); }
   }

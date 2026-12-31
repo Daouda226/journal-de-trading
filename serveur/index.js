@@ -154,15 +154,25 @@ async function ajouterPhoto(env, moi, grande, petite) {
   } catch (e) { await env.PHOTOS.delete(moi + '/' + id).catch(() => {}); throw e }
   return id;
 }
+// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (300 trades au plus par rejeu)
+async function ajouterRejouee(env, moi, o) {
+  const B = env.BASE; if (extension(o) !== 'png' || o.length > 600000) throw new Erreur('image');
+  const { limiteMo } = await lireStockage(B), u = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
+  if (u.o + o.length > limiteMo * 1e6) throw new Erreur('quota_compte', 413);
+  const id = randomUUID() + '.png';
+  await env.PHOTOS.put(moi + '/' + id, o).catch(e => { console.error(e); throw new Erreur('stockage_plein', 507) });
+  await B.prepare("insert into photos (compte, id, octets, lieu, ref) values (?, ?, ?, 'petite', null)").bind(moi, id, o.length).run();
+  return id;
+}
 async function effacerPhoto(env, moi, p) {
   if (p.lieu === 'b2') { const cfg = await configB2(env); if (!cfg) throw new Erreur('stockage', 502); await b2.supprimer(cfg, moi + '/' + p.id, p.ref, Erreur) }
-  else await env.PHOTOS.delete(cleGrande(moi, p.id));
+  else if (p.lieu !== 'petite') await env.PHOTOS.delete(cleGrande(moi, p.id));
   await env.PHOTOS.delete(moi + '/' + p.id);
   await env.BASE.prepare('delete from photos where compte = ? and id = ?').bind(moi, p.id).run();
 }
 async function vueStockage(B) {
   const d = await lireStockage(B), t = (await B.prepare('select lieu, count(*) as n, sum(octets) as o from photos group by lieu').all()).results, de = l => t.find(x => x.lieu === l) || { n: 0, o: 0 };
-  return { limiteMo: d.limiteMo, b2: d.b2?.bucket || null, octets: de('kv').o + de('b2').o, photos: de('kv').n + de('b2').n, aDeplacer: d.b2 ? de('kv').n : 0 };
+  return { limiteMo: d.limiteMo, b2: d.b2?.bucket || null, octets: de('kv').o + de('b2').o + de('petite').o, photos: de('kv').n + de('b2').n + de('petite').n, aDeplacer: d.b2 ? de('kv').n : 0 };
 }
 
 // Efface photos puis données. Les photos partent par lots : à rappeler tant que fini est faux.
@@ -192,6 +202,7 @@ function trade(t) {
     fin: t.resu !== 'ouvert' && t.fin || null, photo2: t.resu !== 'ouvert' && t.photo2 || null, erreurs: t.resu === 'ouvert' ? [] : liste(t.erreurs, 15, 40),
     conditions: t.conditions && Number.isInteger(t.conditions.n) && t.conditions.n > 0 ? { n: Math.min(10, t.conditions.n), manque: liste(t.conditions.manque, 10, 80) } : null,
     // Trade passé par MetaTrader 5, relu d'une sauvegarde. Un trade existant garde ce que le serveur a noté.
+    ...(t.rejeu && typeof t.rejeu === 'object' ? { rejeu: { r: nombre(t.rejeu.r), sortie: nombre(t.rejeu.sortie) } } : {}),
     ...(t.mt5 && typeof t.mt5 === 'object' ? { mt5: { demo: t.mt5.demo === true, auto: t.mt5.auto === true, complete: true, monnaie: texte(t.mt5.monnaie, 8), lots: nombre(t.mt5.lots), prix: nombre(t.mt5.prix), stop: nombre(t.mt5.stop), objectif: nombre(t.mt5.objectif) } } : {}),
   };
 }
@@ -248,6 +259,7 @@ async function api(req, env, url, fond) {
   // Programme MetaTrader 5 : identifié par son code de liaison, sans cookie
   if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B, fond) }
   if (m === 'POST' && quoi === 'mt5' && id === 'image') { await preparer(B); return mt5.recevoirPhoto(req, B) }
+  if (m === 'POST' && quoi === 'mt5' && id === 'rejoue') { await preparer(B); return mt5.recevoirRejoue(req, B, (c, o) => ajouterRejouee(env, c, o)) }
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
   await preparer(B);
@@ -376,6 +388,8 @@ async function api(req, env, url, fond) {
     }
   }
   if (quoi === 'mt5') {
+    if (m === 'POST' && id === 'rejeu') { await mt5.lancerRejeu(B, moi, await req.json().catch(() => null) || {}, Erreur); return json(await mt5.vue(B, moi)) }
+    if (m === 'DELETE' && id === 'rejeu') { if (sous === 'arret') { await mt5.arreterRejeu(B, moi); return json(await mt5.vue(B, moi)) } return json({ reste: await mt5.effacerRejeu(B, moi, p => effacerPhoto(env, moi, p)) }) }
     if (m === 'GET' && id === 'photo') return mt5.lirePhoto(B, moi, sous, Erreur);
     if (m === 'POST' && id === 'photo') return json(await mt5.demanderPhoto(B, moi, await req.json().catch(() => null) || {}, Erreur));
     if (m === 'GET') return json(await mt5.vue(B, moi));
@@ -420,7 +434,7 @@ async function api(req, env, url, fond) {
         let o = null;
         if (sous === 'grande') {
           const p = await B.prepare('select lieu from photos where compte = ? and id = ?').bind(moi, id).first(); if (!p) throw new Erreur('image', 404);
-          if (p.lieu === 'b2') { const r = await b2.lire(await configB2(env), moi + '/' + id, Erreur); if (!r.ok) throw new Erreur('stockage', 502); o = r.body } else o = await env.PHOTOS.get(cleGrande(moi, id), 'stream');
+          if (p.lieu === 'b2') { const r = await b2.lire(await configB2(env), moi + '/' + id, Erreur); if (!r.ok) throw new Erreur('stockage', 502); o = r.body } else o = await env.PHOTOS.get(p.lieu === 'petite' ? moi + '/' + id : cleGrande(moi, id), 'stream');
         } else o = await env.PHOTOS.get(moi + '/' + id, 'stream');
         if (!o) throw new Erreur('image', 404);
         return new Response(o, { headers: { 'Content-Type': typeDe(id), 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });

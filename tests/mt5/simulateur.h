@@ -10,13 +10,14 @@
 #include <iostream>
 #include <algorithm>
 #include <functional>
+#include <ctime>
 typedef std::string string; typedef long long datetime; typedef unsigned long ulong; typedef unsigned int uint;
 template<class T> struct Tab { std::vector<T> v; T &operator[](int i) { if (i < 0 || i >= (int)v.size()) { std::cerr << "ERREUR : tableau hors limites " << i << "/" << v.size() << "\n"; abort(); } return v[i]; } };
 template<class T> int ArraySize(Tab<T> &a) { return a.v.size(); }
-template<class T> int ArrayResize(Tab<T> &a, int n) { a.v.resize(n); return n; }
+template<class T> int ArrayResize(Tab<T> &a, int n, int = 0) { a.v.resize(n); return n; }
 template<class T> int ArrayCopy(Tab<T> &a, Tab<T> &b) { a.v = b.v; return a.v.size(); }
 template<class T> bool ArraySort(Tab<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
-enum { INIT_SUCCEEDED, INIT_PARAMETERS_INCORRECT, WHOLE_ARRAY = -1, CP_UTF8 = 65001, INVALID_HANDLE = -1, PRICE_CLOSE = 1, ALIGN_RIGHT = 2, FILE_READ = 1, FILE_BIN = 4, CHART_MODE = 0, CHART_CANDLES, CHART_AUTOSCROLL, CHART_SHIFT, CHART_SHOW_GRID, CHART_SCALE };
+enum { INIT_SUCCEEDED, INIT_PARAMETERS_INCORRECT, WHOLE_ARRAY = -1, CP_UTF8 = 65001, INVALID_HANDLE = -1, PRICE_CLOSE = 1, ALIGN_RIGHT = 2, FILE_READ = 1, FILE_BIN = 4, CHART_MODE = 0, CHART_CANDLES, CHART_AUTOSCROLL, CHART_SHIFT, CHART_SHOW_GRID, CHART_SCALE, CHART_SHOW_BID_LINE, CHART_SHOW_ASK_LINE, CHART_SHOW_LAST_LINE, CHART_SHOW_OHLC, CHART_SHOW_TRADE_LEVELS, CHART_FIRST_VISIBLE_BAR, CHART_VISIBLE_BARS, CHART_END, CHART_CURRENT_POS };
 enum ENUM_TIMEFRAMES { PERIOD_M1 = 1, PERIOD_M3 = 3, PERIOD_M5 = 5, PERIOD_M15 = 15, PERIOD_M30 = 30, PERIOD_H1 = 60, PERIOD_H2 = 120, PERIOD_H4 = 240, PERIOD_D1 = 1440, PERIOD_W1 = 10080 };
 enum { ACCOUNT_TRADE_MODE, ACCOUNT_TRADE_ALLOWED, ACCOUNT_TRADE_EXPERT, ACCOUNT_MARGIN_MODE, ACCOUNT_CURRENCY, ACCOUNT_EQUITY, ACCOUNT_BALANCE, ACCOUNT_MARGIN_FREE, TERMINAL_CONNECTED, TERMINAL_TRADE_ALLOWED, MQL_TRADE_ALLOWED, MQL_TESTER, ACCOUNT_LOGIN, ACCOUNT_SERVER };
 enum { ACCOUNT_TRADE_MODE_DEMO, ACCOUNT_TRADE_MODE_REAL = 2, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING = 2 };
@@ -25,12 +26,12 @@ enum { CALENDAR_IMPORTANCE_LOW = 1, CALENDAR_IMPORTANCE_HIGH = 3, CALENDAR_TIMEM
 enum ENUM_ORDER_TYPE { ORDER_TYPE_BUY, ORDER_TYPE_SELL };
 enum { TRADE_RETCODE_PLACED = 10008, TRADE_RETCODE_DONE = 10009, TRADE_RETCODE_DONE_PARTIAL = 10010, TRADE_RETCODE_TIMEOUT = 10012, TRADE_RETCODE_CONNECTION = 10031 };
 enum { POSITION_SYMBOL, POSITION_TYPE, POSITION_SL, POSITION_TICKET = 77, POSITION_TYPE_BUY = 0, DEAL_TYPE = 40, DEAL_TYPE_BUY = 0, DEAL_TYPE_SELL = 1, TRADE_TRANSACTION_DEAL_ADD = 6, DEAL_ENTRY = 10, DEAL_MAGIC, DEAL_REASON, DEAL_TIME, DEAL_POSITION_ID, DEAL_PROFIT, DEAL_SWAP, DEAL_COMMISSION, DEAL_FEE, DEAL_VOLUME, DEAL_ENTRY_IN = 0, DEAL_ENTRY_OUT = 1, DEAL_REASON_CLIENT = 0, DEAL_REASON_MOBILE = 1, DEAL_REASON_WEB = 2 };
-struct MqlDateTime { int hour, day_of_week; }; struct MqlTick { double bid, ask; datetime time; };
+struct MqlDateTime { int year, hour, day_of_week; }; struct MqlRates { datetime time; double open, high, low, close; long tick_volume; int spread; long real_volume; }; struct MqlTick { double bid, ask; datetime time; };
 struct MqlCalendarValue { ulong event_id; datetime time; }; struct MqlCalendarEvent { int importance, time_mode; string name; };
 struct MqlTradeTransaction { int type; ulong deal; }; struct MqlTradeRequest {}; struct MqlTradeResult {};
 // ---- Monde simulé
 struct Bande { std::vector<double> mil, haut, bas; };
-struct Symb { double bid = 1.1000, ask = 1.1002; string base = "EUR", profit = "USD"; int d = 5; double contrat = 100000; Bande b4, b30; std::vector<double> r4, r30, atr, atr4, c4, c30, o30, h30, l30; };
+struct Symb { double bid = 1.1000, ask = 1.1002; string base = "EUR", profit = "USD"; int d = 5; double contrat = 100000; Bande b4, b30; std::vector<double> r4, r30, atr, atr4, c4, c30, o30, h30, l30; std::vector<MqlRates> rates; std::vector<datetime> t4; };
 struct Deal { ulong pos; int entree; double profit, frais, vol; datetime t; int type = 0; };
 struct Pos { ulong t; string s; int type; double lots, sl, tp; };
 namespace M {
@@ -42,12 +43,12 @@ namespace M {
   inline string enc(string s) { return s; }
 }
 // Graphiques : numéro, symbole, période
-namespace M { struct Graph { long id; string s; int p; int ind = 0; }; inline std::vector<Graph> graphs; inline long prochain = 100; inline string photo, fichier; inline int photographie = 0, pret = 1; inline bool photoOk = true; }
+namespace M { struct Graph { long id; string s; int p; int ind = 0; int droite = 0; }; inline int photoDroite = 0; inline bool navigue = true; inline std::vector<Graph> graphs; inline long prochain = 100; inline string photo, fichier; inline int photographie = 0, pret = 1; inline bool photoOk = true; }
 inline long ChartFirst() { return M::graphs.empty() ? -1 : M::graphs[0].id; } inline long ChartNext(long g) { for (size_t i = 0; i + 1 < M::graphs.size(); i++) if (M::graphs[i].id == g) return M::graphs[i + 1].id; return -1; }
 inline M::Graph &GR(long g) { for (auto &x : M::graphs) if (x.id == g) return x; std::cerr << "graphique inconnu\n"; abort(); } inline string ChartSymbol(long g) { return GR(g).s; } inline ENUM_TIMEFRAMES ChartPeriod(long g) { return (ENUM_TIMEFRAMES)GR(g).p; }
-inline long ChartOpen(string s, ENUM_TIMEFRAMES p) { M::graphs.push_back({++M::prochain, s, p}); return M::prochain; } inline bool ChartClose(long g) { std::erase_if(M::graphs, [&](auto &x) { return x.id == g; }); return true; } inline bool ChartSetInteger(long g, int, long) { GR(g); return true; } inline void ChartRedraw(long) {} inline bool ChartIndicatorAdd(long g, int, int) { GR(g).ind++; return true; }
-inline int BarsCalculated(int) { return M::pret ? 100 : -1; } inline bool IndicatorRelease(int) { return true; } inline void Sleep(int) {} inline bool FileDelete(string) { M::fichier = ""; return true; }
-inline bool ChartScreenShot(long g, string, int, int, int) { M::photographie = GR(g).p; if (M::photoOk) M::fichier = M::photo; return M::photoOk; } inline int FileOpen(string, int) { return M::fichier.empty() ? -1 : 1; } inline void FileClose(int) {} inline uint FileReadArray(int, Tab<char> &r) { r.v.assign(M::fichier.begin(), M::fichier.end()); return r.v.size(); }
+inline long ChartOpen(string s, ENUM_TIMEFRAMES p) { M::graphs.push_back({++M::prochain, s, p}); return M::prochain; } inline bool ChartClose(long g) { std::erase_if(M::graphs, [&](auto &x) { return x.id == g; }); return true; } inline bool ChartSetInteger(long g, int, long) { GR(g); return true; } inline void ChartRedraw(long) {} inline long ChartGetInteger(long g, int k) { return k == CHART_VISIBLE_BARS ? 100 : GR(g).droite + 99; } inline bool ChartNavigate(long g, int o, int n) { if (M::navigue) GR(g).droite = o == CHART_END ? -n : GR(g).droite - n; return true; } inline bool ChartIndicatorAdd(long g, int, int) { GR(g).ind++; return true; }
+inline int BarsCalculated(int h) { auto [s, k] = M::handles[h]; Symb &x = M::symboles[s]; return !M::pret ? -1 : x.rates.empty() ? 100 : k == 0 || k == 2 || k == 5 ? x.t4.size() : x.rates.size(); } inline bool IndicatorRelease(int) { return true; } inline void Sleep(int) {} inline bool FileDelete(string) { M::fichier = ""; return true; }
+inline bool ChartScreenShot(long g, string, int, int, int) { M::photographie = GR(g).p; M::photoDroite = GR(g).droite; if (M::photoOk) M::fichier = M::photo; return M::photoOk; } inline int FileOpen(string, int) { return M::fichier.empty() ? -1 : 1; } inline void FileClose(int) {} inline uint FileReadArray(int, Tab<char> &r) { r.v.assign(M::fichier.begin(), M::fichier.end()); return r.v.size(); }
 inline int H(string s, int k) { M::handles.push_back({s, k}); return M::handles.size() - 1; }
 inline int iBands(string s, int p, int, int, double, int) { return H(s, p == PERIOD_H4 ? 0 : 1); } inline int iRSI(string s, int p, int, int) { return H(s, p == PERIOD_H4 ? 2 : 3); } inline int iATR(string s, int p, int) { return H(s, p == PERIOD_H4 ? 5 : 4); }
 // n valeurs à partir du décalage d ; la dernière du vecteur simulé est la bougie clôturée la plus récente (décalage 1)
@@ -57,10 +58,15 @@ inline int CopyClose(string s, int p, int d, int n, Tab<double> &r) { return Cop
 inline int CopyOpen(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].o30, d, n, r); } inline int StringFind(string s, string x) { size_t p = s.find(x); return p == string::npos ? -1 : (int)p; }
 inline int CopyHigh(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].h30, d, n, r); } inline int CopyLow(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].l30, d, n, r); }
 inline datetime TimeGMT() { return M::maintenant; } inline datetime TimeLocal() { return M::maintenant; } inline datetime TimeTradeServer() { return M::maintenant + M::decalage; }
-inline void TimeToStruct(datetime t, MqlDateTime &x) { x.hour = t / 3600 % 24; x.day_of_week = (t / 86400 + 4) % 7; }
+inline void TimeToStruct(datetime t, MqlDateTime &x) { time_t u = t; tm g; gmtime_r(&u, &g); x.year = g.tm_year + 1900; x.hour = g.tm_hour; x.day_of_week = g.tm_wday; }
+inline datetime StringToTime(string s) { tm g{}; sscanf(s.c_str(), "%d.%d.%d %d:%d", &g.tm_year, &g.tm_mon, &g.tm_mday, &g.tm_hour, &g.tm_min); g.tm_year -= 1900; g.tm_mon--; return timegm(&g); }
 inline long long AccountInfoInteger(int k) { return k == ACCOUNT_TRADE_MODE ? (M::reel ? 2 : 0) : k == ACCOUNT_LOGIN ? 12345 : k == ACCOUNT_MARGIN_MODE ? (M::hedge ? 2 : 0) : 1; } inline double AccountInfoDouble(int) { return M::solde; } inline string AccountInfoString(int) { return "USD"; }
 inline bool TerminalInfoInteger(int k) { return k == TERMINAL_CONNECTED ? M::connecte : M::algo; } inline int MQLInfoInteger(int k) { return k == MQL_TESTER ? M::test : M::algo; }
-inline datetime TimeCurrent() { return M::maintenant + M::decalage; } inline datetime iTime(string, int, int) { return M::bougie; } inline double MathMax(double a, double b) { return std::max(a, b); }
+inline datetime TimeCurrent() { return M::maintenant + M::decalage; } inline double MathAbs(double x) { return std::fabs(x); }
+inline datetime iTime(string s, int p, int k) { Symb &x = M::symboles[s]; if (x.rates.empty()) return M::bougie; int n = p == PERIOD_H4 ? x.t4.size() : x.rates.size(); return k < 0 || k >= n ? 0 : p == PERIOD_H4 ? x.t4[n - 1 - k] : x.rates[n - 1 - k].time; }
+inline int iBarShift(string s, int p, datetime t, bool) { Symb &x = M::symboles[s]; int n = p == PERIOD_H4 ? x.t4.size() : x.rates.size(); for (int k = 0; k < n; k++) if (iTime(s, p, k) <= t) return k; return -1; }
+inline int CopyRates(string s, int, int, int n, Tab<MqlRates> &r) { auto &v = M::symboles[s].rates; int k = std::min<int>(n, v.size()); r.v.assign(v.end() - k, v.end()); return k ? k : -1; }
+inline int CopyTime(string s, int p, int, int n, Tab<datetime> &r) { int k = std::min<int>(n, p == PERIOD_H4 ? M::symboles[s].t4.size() : M::symboles[s].rates.size()); return k ? k : -1; } inline double MathMax(double a, double b) { return std::max(a, b); }
 inline int StringGetCharacter(string s, int i) { return s[i]; } inline long long StringToInteger(string s) { return atoll(s.c_str()); }
 inline bool HistorySelect(datetime a, datetime b) { M::choix.clear(); if (!M::histoOk) return false; for (auto &d : M::histoire) if (d.t >= a && d.t <= b) M::choix.push_back(d); return true; } inline bool HistorySelectByPosition(ulong p) { M::choix.clear(); for (auto &d : M::histoire) if (d.pos == p) M::choix.push_back(d); return true; } inline int HistoryDealsTotal() { return M::choix.size(); } inline ulong HistoryDealGetTicket(int i) { return 900000 + i; }
 inline double HistoryDealGetDouble(ulong d, int k) { Deal &x = M::choix[d - 900000]; return k == DEAL_PROFIT ? x.profit : k == DEAL_COMMISSION ? x.frais : k == DEAL_VOLUME ? x.vol : 0; }

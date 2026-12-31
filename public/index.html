@@ -92,6 +92,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 .tri .drop{min-height:clamp(240px,26vw,420px)}.tri .photoBtns button{flex:1 1 0;padding-inline:8px}#vClr:not([hidden]){flex-basis:100%}
 .tri #bCmp{width:100%;min-height:54px;font-size:17px}.tri #conds label{font-size:16px;min-height:50px}.tri #mtO button{flex:1 1 100px;max-width:none;min-height:60px;font-size:20px}.tri #mtT{max-width:none}.tri #mtT td{padding-block:10px}.tri #mt>#mtB label{max-width:none!important}
 }
+#rj-res{display:block!important}.demo[hidden]{display:none!important}#rj-res table{width:100%;border-collapse:collapse;margin-top:12px}#rj-res th,#rj-res td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}#rj-res th:not(:first-child),#rj-res td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}#rj-res summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 </style>
 <main class="w">
 <section id="p-login" hidden><h2 id="inT">Connexion</h2><p class="mute" id="inAide" style="margin-top:6px" hidden></p>
@@ -155,6 +156,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 </style>
 <section id="p-histo" hidden><h2>Historique</h2>
 <div class="tools"><label>Rechercher<input id="q" type="search" placeholder="Devise, commentaire"></label><label>Résultat<select id="fr"><option value="">Tous</option><option value="gagne">Réussis</option><option value="perdu">Perdants</option><option value="neutre">Neutres</option><option value="ouvert">En cours</option></select></label><label>Unité de temps<select id="fu"><option value="">Toutes</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label><button id="bCsv">Exporter en CSV</button></div>
+<label class="demo" id="hRejL" hidden><input type="checkbox" id="hRej"><span id="hRejN"></span></label>
 <div class="row" id="cats" role="group" aria-label="Devises"></div>
 <div id="list"></div><button id="more" hidden style="margin-top:16px">Afficher plus</button></section>
 
@@ -228,8 +230,11 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <label>Erreurs à suivre, une par ligne (15 au plus)<textarea id="d-err" rows="6"></textarea></label>
 <section class="row full" style="padding-block:0;margin:0;align-items:center"><button class="main" id="d-ok" disabled>Enregistrer</button><span class="mute" id="d-msg" role="status"></span></section></form></div>
 <div class="rules" id="x-bloc"><h3>MetaTrader 5</h3><p class="mute">Acheter et vendre depuis l’application, seulement quand votre plan est respecté. MT5 doit rester ouvert sur un ordinateur. Votre mot de passe de courtier n’est jamais demandé.</p>
-<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 1.40 suit votre plan révisé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
+<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 1.50 suit votre plan révisé et sait rejouer le passé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
 <section class="row" style="padding-block:0"><button class="main" id="x-lier">Créer un code de liaison</button><button id="x-copier" hidden>Copier le code</button><button id="x-delier" hidden>Couper la liaison</button></section><code id="x-code" hidden></code><p class="mute" id="x-msg" role="status" style="margin-top:8px"></p></div>
+<div class="rules" id="rj-bloc" hidden><h3>Rejeu du passé</h3><p class="mute">MT5 retrouve les signaux de votre plan dans les vrais prix passés de votre courtier. Chaque trade entre dans le journal avec la photo du graphique au moment de l’entrée. Ces trades servent à la comparaison, jamais à votre Bilan ni à votre capital.</p>
+<label id="rj-l" style="max-width:260px">Période<select id="rj-mois"><option value="3">3 derniers mois</option><option value="6">6 derniers mois</option><option value="12" selected>12 derniers mois</option><option value="24">24 derniers mois</option></select></label>
+<section class="row" style="padding-block:0"><button class="main" id="rj-ok" disabled>Lancer le Rejeu</button><button id="rj-stop" hidden>Arrêter</button><button id="rj-non" hidden>Effacer le Rejeu</button></section><p class="mute" id="rj-msg" role="status" style="margin-top:8px"></p><div id="rj-res"></div></div>
 <div class="rules" id="p-bloc"><h3>Notifications</h3><p class="mute">Votre téléphone vous prévient quand le plan est respecté, 30 minutes avant une annonce importante, et quand MT5 clôture un trade. L’application peut être fermée.</p>
 <section class="row" style="padding-block:0"><button class="main" id="p-ok">Activer sur cet appareil</button><button id="p-essai" hidden>Envoyer un essai</button><button id="p-non" hidden>Désactiver</button></section><p class="mute" id="p-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Annonces économiques</h3><p class="mute">Les annonces importantes du dollar, de l’euro, de la livre et du franc suisse, avec une alerte 30 minutes avant.</p><p style="margin-top:8px"><b>Avec MetaTrader 5 relié, vous n’avez pas besoin de clé.</b> Son calendrier est utilisé.</p>
@@ -265,7 +270,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=39"></script>
-<script src="fichiers.js?v=39"></script>
-<script src="app.js?v=39"></script>
+<script src="backend.js?v=40"></script>
+<script src="fichiers.js?v=40"></script>
+<script src="app.js?v=40"></script>
 </body></html>

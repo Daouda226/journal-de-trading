@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.40"
+#property version   "1.50"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -69,6 +69,36 @@ int photoBandes=INVALID_HANDLE;
 int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
 
+// Rejeu du passe : les signaux du plan retrouves dans l'historique des prix
+#define REJEU_MAX 300
+struct Rejoue
+  {
+   int               i;
+   bool              achat;
+   datetime          bougie;   // ouverture de la bougie de cassure
+   datetime          entree;
+   datetime          sortie;
+   double            prix;
+   double            stop;
+   double            objectif;
+   double            fin;
+   double            gain;     // en nombre de fois le risque
+   string            mesures;
+  };
+Rejoue rejoues[];
+string rejeuId="";
+int rejeuMois=0;
+int rejeuEtape=0;           // 1 lecture des prix, 2 photos, 3 fini
+int rejeuK=0;               // symbole en cours
+int rejeuVu=0;              // bougies recues au dernier passage
+int rejeuAttente=0;
+int rejeuFait=0;
+int rejeuRates=0;           // photos impossibles
+long rejeuGraphique=0;
+int rejeuGraphiqueI=-1;
+string rejeuMessage="";
+int rejeuFiltres[9];
+
 //+------------------------------------------------------------------+
 int OnInit()
   {
@@ -108,6 +138,7 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    FinirPhoto();
+   FinirRejeu();
    Comment("");
   }
 
@@ -124,8 +155,10 @@ void OnTimer()
    Garder();
    if(photoId!="")
       ContinuerPhoto();
+   if(rejeuId!="")
+      ContinuerRejeu();
    // Hors des horaires du plan, un echange toutes les 6 secondes suffit
-   if(!DansHoraires() && resultats=="" && TimeLocal()-dernierEchange<6)
+   if(!DansHoraires() && rejeuId=="" && resultats=="" && TimeLocal()-dernierEchange<6)
       return;
    Echanger();
    Afficher();
@@ -176,20 +209,26 @@ double StopTest(int i,bool achat)
    return(StopPlan(i,achat));
   }
 
-// Stop du plan : au-dela des bougies resserrees et de la cassure, avec une marge. 0 si inconnu.
 double StopPlan(int i,bool achat)
   {
-   double r[],atr[];
    MqlTick k;
+   return(SymbolInfoTick(noms[i],k) ? StopA(i,achat,1,k.ask-k.bid) : 0);
+  }
+
+// Stop du plan : au-dela des bougies resserrees et de la cassure, avec une marge. 0 si inconnu.
+// d : decalage de la bougie de cassure, 1 pour la derniere cloturee
+double StopA(int i,bool achat,int d,double spread)
+  {
+   double r[],atr[];
    int n=BougiesResserrees+1;
-   int lus=achat ? CopyLow(noms[i],PERIOD_M30,1,n,r) : CopyHigh(noms[i],PERIOD_M30,1,n,r);
-   if(lus!=n || !Lire(hAtr[i],0,1,atr) || !SymbolInfoTick(noms[i],k))
+   int lus=achat ? CopyLow(noms[i],PERIOD_M30,d,n,r) : CopyHigh(noms[i],PERIOD_M30,d,n,r);
+   if(lus!=n || !LireA(hAtr[i],0,d,1,atr))
       return(0);
    double x=r[0];
    for(int j=1; j<n; j++)
       x=achat ? MathMin(x,r[j]) : MathMax(x,r[j]);
    // Une vente se ferme au prix Ask : on ajoute le spread
-   x=achat ? x-MargeStop*atr[0] : x+MargeStop*atr[0]+(k.ask-k.bid);
+   x=achat ? x-MargeStop*atr[0] : x+MargeStop*atr[0]+spread;
    return(NormalizeDouble(x,(int)SymbolInfoInteger(noms[i],SYMBOL_DIGITS)));
   }
 
@@ -223,8 +262,13 @@ string Blocage()
 
 bool DansHoraires()
   {
+   return(HeureDuPlan(HeureGmt()));
+  }
+
+bool HeureDuPlan(datetime gmt)
+  {
    MqlDateTime t;
-   TimeToStruct(HeureGmt(),t);
+   TimeToStruct(gmt,t);
    return(t.hour>=HeureDebut && t.hour<HeureFin);
   }
 
@@ -234,7 +278,12 @@ bool DansHoraires()
 // Les n dernieres valeurs de bougies cloturees. r[n-1] est la plus recente.
 bool Lire(int handle,int tampon,int n,double &r[])
   {
-   return(handle!=INVALID_HANDLE && CopyBuffer(handle,tampon,1,n,r)==n);
+   return(LireA(handle,tampon,1,n,r));
+  }
+
+bool LireA(int handle,int tampon,int d,int n,double &r[])
+  {
+   return(handle!=INVALID_HANDLE && CopyBuffer(handle,tampon,d,n,r)==n);
   }
 
 // Vrai seulement si le calendrier repond et ne contient aucune annonce importante proche, avant ou apres
@@ -242,13 +291,19 @@ bool SansAnnonce(string symbole)
   {
    if(EnTest())
       return(true);
+   return(SansAnnonceA(symbole,TimeTradeServer()));
+  }
+
+// t : heure du serveur
+bool SansAnnonceA(string symbole,datetime t)
+  {
    MqlCalendarValue v[];
-   datetime t=TimeTradeServer();
+   datetime ici=TimeTradeServer();
    // Un calendrier vide sur deux semaines est un calendrier en panne
    if(TimeLocal()-calendrierVu>600)
      {
       calendrierVu=TimeLocal();
-      calendrierOk=(CalendarValueHistory(v,t-7*86400,t+7*86400,NULL,"USD")>0);
+      calendrierOk=(CalendarValueHistory(v,ici-7*86400,ici+7*86400,NULL,"USD")>0);
      }
    if(!calendrierOk)
       return(false);
@@ -378,11 +433,19 @@ string Bit(bool x)
 string Verifier(int i,bool achat)
   {
    string s=noms[i];
+   string g=Signal(i,achat,1,1);
+   return(StringSubstr(g,0,4)+Bit(DansHoraires())+Bit(SansAnnonce(s))+StringSubstr(g,4,1)+Bit(MarcheOuvert(s))+Bit(PlaceLibre(s,0) && Pause()==""));
+  }
+
+// Tendance, cassure, resserrement, RSI, bougie. d30 et d4 : decalages des bougies cloturees a lire en M30 et en H4.
+string Signal(int i,bool achat,int d30,int d4)
+  {
+   string s=noms[i];
    double mil4[],atr4[],rsi4[],clo4[];
    double haut[],bas[],mil[],rsi[],clo[],ouv[],hi[],lo[],atr[];
    bool tendance=false,cassure=false,resserre=false,force=false,volatil=false;
    // H4 : cloture et RSI du bon cote, et bande du milieu qui avance assez dans ce sens
-   if(Lire(hBandesH4[i],0,BougiesPente+1,mil4) && Lire(hAtrH4[i],0,1,atr4) && Lire(hRsiH4[i],0,1,rsi4) && CopyClose(s,PERIOD_H4,1,1,clo4)==1 && atr4[0]>0)
+   if(LireA(hBandesH4[i],0,d4,BougiesPente+1,mil4) && LireA(hAtrH4[i],0,d4,1,atr4) && LireA(hRsiH4[i],0,d4,1,rsi4) && CopyClose(s,PERIOD_H4,d4,1,clo4)==1 && atr4[0]>0)
      {
       double pente=mil4[BougiesPente]-mil4[0];
       double seuilPente=PenteMinimum*atr4[0];
@@ -390,7 +453,7 @@ string Verifier(int i,bool achat)
      }
    // M30 : la derniere bougie cloturee vient de sortir de la bande
    int n=BougiesComparees+1;
-   if(Lire(hBandesM30[i],1,n,haut) && Lire(hBandesM30[i],2,n,bas) && Lire(hBandesM30[i],0,n,mil) && CopyClose(s,PERIOD_M30,1,2,clo)==2)
+   if(LireA(hBandesM30[i],1,d30,n,haut) && LireA(hBandesM30[i],2,d30,n,bas) && LireA(hBandesM30[i],0,d30,n,mil) && CopyClose(s,PERIOD_M30,d30,2,clo)==2)
      {
       int d=n-1;
       cassure=achat ? (clo[1]>haut[d] && clo[0]<=haut[d-1]) : (clo[1]<bas[d] && clo[0]>=bas[d-1]);
@@ -417,16 +480,16 @@ string Verifier(int i,bool achat)
                resserre=false;
         }
      }
-   if(Lire(hRsiM30[i],0,1,rsi))
+   if(LireA(hRsiM30[i],0,d30,1,rsi))
       force=achat ? (rsi[0]>=50 && rsi[0]<=70) : (rsi[0]>=30 && rsi[0]<=50);
    // Volatilite : la bougie de cassure atteint la moyenne (ATR) d'avant, avec un corps franc dans le sens du trade
-   if(Lire(hAtr[i],0,2,atr) && CopyHigh(s,PERIOD_M30,1,1,hi)==1 && CopyLow(s,PERIOD_M30,1,1,lo)==1 && CopyOpen(s,PERIOD_M30,1,1,ouv)==1 && CopyClose(s,PERIOD_M30,1,1,clo)==1)
+   if(LireA(hAtr[i],0,d30,2,atr) && CopyHigh(s,PERIOD_M30,d30,1,hi)==1 && CopyLow(s,PERIOD_M30,d30,1,lo)==1 && CopyOpen(s,PERIOD_M30,d30,1,ouv)==1 && CopyClose(s,PERIOD_M30,d30,1,clo)==1)
      {
       double taille=hi[0]-lo[0];
       double corps=achat ? clo[0]-ouv[0] : ouv[0]-clo[0];
       volatil=(atr[0]>0 && taille>=atr[0] && corps>=CorpsMinimum*taille-0.0000001);
      }
-   return(Bit(tendance)+Bit(cassure)+Bit(resserre)+Bit(force)+Bit(DansHoraires())+Bit(SansAnnonce(s))+Bit(volatil)+Bit(MarcheOuvert(s))+Bit(PlaceLibre(s,0) && Pause()==""));
+   return(Bit(tendance)+Bit(cassure)+Bit(resserre)+Bit(force)+Bit(volatil));
   }
 
 string ToutBon()
@@ -553,8 +616,8 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
      }
-   string debut="{\"v\":4,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
-   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"resultats\":["+resultats+"]}");
+   string debut="{\"v\":5,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
 void Echanger()
@@ -609,6 +672,361 @@ void Echanger()
    for(int i=1; i<nb; i++)
       if(StringSplit(lignes[i],'|',champs)==4 && champs[0]=="PHOTO")
          PreparerPhoto(champs[1],champs[2],champs[3]);
+   // Fin de rejeu recue par le site
+   if(rejeuEtape==3)
+      FinirRejeu();
+   // REJEU|id|mois et ARRET|id
+   for(int i=1; i<nb; i++)
+     {
+      if(StringSplit(lignes[i],'|',champs)==3 && champs[0]=="REJEU" && champs[1]!=rejeuId)
+         LancerRejeu(champs[1],(int)StringToInteger(champs[2]));
+      if(StringSplit(lignes[i],'|',champs)==2 && champs[0]=="ARRET" && champs[1]==rejeuId)
+         FinirRejeu();
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Rejeu du passe                                                   |
+//+------------------------------------------------------------------+
+void LancerRejeu(string id,int mois)
+  {
+   FinirRejeu();
+   if(mois<1 || mois>36)
+      return;
+   rejeuId=id;
+   rejeuMois=mois;
+   rejeuEtape=1;
+   Print("Journal, rejeu : ",IntegerToString(mois)," mois");
+  }
+
+void FinirRejeu()
+  {
+   if(rejeuGraphique>0)
+      ChartClose(rejeuGraphique);
+   rejeuGraphique=0;
+   rejeuGraphiqueI=-1;
+   rejeuId="";
+   rejeuEtape=0;
+   rejeuK=0;
+   rejeuVu=0;
+   rejeuAttente=0;
+   rejeuFait=0;
+   rejeuRates=0;
+   rejeuMessage="";
+   ArrayResize(rejoues,0);
+   for(int i=0; i<9; i++)
+      rejeuFiltres[i]=0;
+  }
+
+void ContinuerRejeu()
+  {
+   if(rejeuEtape==1)
+     {
+      if(!HistoriquePret(rejeuK) || !Rejouer(rejeuK))
+         return;
+      rejeuK++;
+      rejeuVu=0;
+      rejeuAttente=0;
+      if(rejeuK<ArraySize(noms))
+         return;
+      Classer();
+      rejeuEtape=(ArraySize(rejoues)>0 ? 2 : 3);
+     }
+   else if(rejeuEtape==2)
+      EnvoyerRejoue();
+  }
+
+// MT5 telecharge l'historique peu a peu : on attend qu'il n'avance plus
+bool HistoriquePret(int i)
+  {
+   datetime t[];
+   int besoin=rejeuMois*22*48+BougiesComparees+20;
+   int n=CopyTime(noms[i],PERIOD_M30,0,besoin,t);
+   int h=CopyTime(noms[i],PERIOD_H4,0,rejeuMois*22*6+60,t);
+   rejeuAttente++;
+   bool complet=(n>=besoin || (n>0 && n==rejeuVu));
+   rejeuVu=n;
+   bool calcule=(n>0 && h>0 && BarsCalculated(hBandesM30[i])>=n && BarsCalculated(hRsiM30[i])>=n && BarsCalculated(hAtr[i])>=n && BarsCalculated(hBandesH4[i])>=h && BarsCalculated(hRsiH4[i])>=h && BarsCalculated(hAtrH4[i])>=h);
+   if(complet && calcule)
+      return(true);
+   if(rejeuAttente>60)
+     {
+      rejeuMessage="Historique illisible pour "+noms[i];
+      rejeuEtape=3;
+     }
+   return(false);
+  }
+
+// Heure d'ete europeenne, suivie par le serveur de la plupart des courtiers
+bool Ete(datetime t)
+  {
+   MqlDateTime m;
+   TimeToStruct(t,m);
+   datetime debut=DernierDimanche(m.year,3);
+   datetime fin=DernierDimanche(m.year,10);
+   return(t>=debut && t<fin);
+  }
+
+datetime DernierDimanche(int annee,int mois)
+  {
+   datetime t=StringToTime(IntegerToString(annee)+"."+(mois==3 ? "03" : "10")+".31 01:00");
+   MqlDateTime m;
+   TimeToStruct(t,m);
+   return(t-m.day_of_week*86400);
+  }
+
+// Avance du serveur sur GMT a une date passee
+long DecalagePasse(datetime t)
+  {
+   return(Decalage()+(Ete(t) ? 3600 : 0)-(Ete(TimeTradeServer()) ? 3600 : 0));
+  }
+
+// Cherche les signaux du plan sur un symbole. Faux si une bougie s'est ouverte pendant la lecture.
+bool Rejouer(int i)
+  {
+   string s=noms[i];
+   MqlRates r[];
+   double haut[];
+   double bas[];
+   int n=CopyRates(s,PERIOD_M30,0,rejeuMois*22*48+BougiesComparees+20,r);
+   if(n<BougiesComparees+20 || !Lire(hBandesM30[i],1,n-1,haut) || !Lire(hBandesM30[i],2,n-1,bas))
+      return(false);
+   double point=SymbolInfoDouble(s,SYMBOL_POINT);
+   int avant=ArraySize(rejoues);
+   int f[9];
+   for(int j=0; j<9; j++)
+      f[j]=0;
+   datetime libre=0;
+   // r[n-1] est la bougie en cours ; la cassure x se termine a l'ouverture de x+1
+   for(int x=BougiesComparees+2; x<n-1; x++)
+     {
+      bool achat=(r[x].close>haut[x] && r[x-1].close<=haut[x-1]);
+      bool vente=(r[x].close<bas[x] && r[x-1].close>=bas[x-1]);
+      if(!achat && !vente)
+         continue;
+      f[0]++;
+      datetime t=r[x+1].time;
+      long decalage=DecalagePasse(t);
+      if(!HeureDuPlan((datetime)(t-decalage)))
+         continue;
+      f[1]++;
+      int d30=n-1-x;
+      int d4=iBarShift(s,PERIOD_H4,t,false);
+      if(d4<0)
+         continue;
+      if(iTime(s,PERIOD_H4,d4)+14400>t)
+         d4++;
+      string g=Signal(i,achat,d30,d4);
+      if(StringSubstr(g,0,1)!="1")
+         continue;
+      f[2]++;
+      if(StringSubstr(g,2,1)!="1")
+         continue;
+      f[3]++;
+      if(StringSubstr(g,3,1)!="1")
+         continue;
+      f[4]++;
+      if(StringSubstr(g,4,1)!="1" || StringSubstr(g,1,1)!="1")
+         continue;
+      f[5]++;
+      // Le calendrier peut dater le passe avec l'avance actuelle du serveur : les deux heures sont verifiees
+      if(!SansAnnonceA(s,t) || !SansAnnonceA(s,(datetime)(t-decalage+Decalage())))
+         continue;
+      f[6]++;
+      if(t<libre)
+         continue;
+      f[7]++;
+      Rejoue y;
+      y.i=i;
+      y.achat=achat;
+      y.bougie=r[x].time;
+      y.entree=t;
+      if(!Denouer(y,r,x+1,n,d30,point))
+         continue;
+      f[8]++;
+      libre=y.sortie;
+      y.mesures=Mesures(i,achat,d30,d4,r[x].high-r[x].low,MathAbs(r[x].close-r[x].open));
+      int k=ArraySize(rejoues);
+      ArrayResize(rejoues,k+1,200);
+      rejoues[k]=y;
+     }
+   if(iTime(s,PERIOD_M30,0)!=r[n-1].time)
+     {
+      ArrayResize(rejoues,avant);
+      return(false);
+     }
+   for(int j=0; j<9; j++)
+      rejeuFiltres[j]+=f[j];
+   return(true);
+  }
+
+// Suit le trade jusqu'au stop, a l'objectif ou au vendredi 20h GMT. Faux s'il n'est pas fini.
+bool Denouer(Rejoue &y,MqlRates &r[],int e,int n,int d30,double point)
+  {
+   double spread=r[e].spread*point;
+   y.prix=y.achat ? r[e].open+spread : r[e].open;
+   y.stop=StopA(y.i,y.achat,d30,spread);
+   double risque=y.achat ? y.prix-y.stop : y.stop-y.prix;
+   if(y.stop<=0 || risque<=spread)
+      return(false);
+   y.objectif=y.achat ? y.prix+GainMinimum*risque : y.prix-GainMinimum*risque;
+   for(int j=e; j<n-1; j++)
+     {
+      double ecart=y.achat ? 0 : r[j].spread*point; // une vente se ferme au prix Ask
+      double ouverture=r[j].open+ecart;
+      MqlDateTime m;
+      TimeToStruct((datetime)(r[j].time-DecalagePasse(r[j].time)),m);
+      y.fin=0;
+      if(j>e && (y.achat ? ouverture<=y.stop : ouverture>=y.stop))
+         y.fin=ouverture;
+      else if(j>e && ((m.day_of_week==5 && m.hour>=20) || r[j].time-r[j-1].time>86400))
+         y.fin=ouverture;
+      // Stop et objectif dans la meme bougie : on retient le stop
+      else if(y.achat ? r[j].low<=y.stop : r[j].high+ecart>=y.stop)
+         y.fin=y.stop;
+      else if(y.achat ? r[j].high>=y.objectif : r[j].low+ecart<=y.objectif)
+         y.fin=y.objectif;
+      if(y.fin>0)
+        {
+         y.sortie=r[j].time;
+         y.gain=(y.achat ? y.fin-y.prix : y.prix-y.fin)/risque;
+         return(true);
+        }
+     }
+   return(false);
+  }
+
+// Mesures du signal, pour le decrire sans IA : RSI H4, pente en ATR, RSI M30, taille en ATR, corps en %
+string Mesures(int i,bool achat,int d30,int d4,double taille,double corps)
+  {
+   double m4[],a4[],r4[],r30[],a30[];
+   if(!LireA(hBandesH4[i],0,d4,BougiesPente+1,m4) || !LireA(hAtrH4[i],0,d4,1,a4) || !LireA(hRsiH4[i],0,d4,1,r4) || !LireA(hRsiM30[i],0,d30,1,r30) || !LireA(hAtr[i],0,d30,2,a30))
+      return("0|0|0|0|0");
+   return(DoubleToString(r4[0],1)+"|"+DoubleToString((m4[BougiesPente]-m4[0])/a4[0],2)+"|"+DoubleToString(r30[0],1)+"|"+DoubleToString(taille/a30[0],2)+"|"+DoubleToString(taille>0 ? corps/taille*100 : 0,0));
+  }
+
+// Les plus recents d'abord, REJEU_MAX au plus
+void Classer()
+  {
+   int n=ArraySize(rejoues);
+   for(int a=1; a<n; a++)
+     {
+      Rejoue y=rejoues[a];
+      int b=a-1;
+      while(b>=0 && rejoues[b].entree<y.entree)
+        {
+         rejoues[b+1]=rejoues[b];
+         b--;
+        }
+      rejoues[b+1]=y;
+     }
+   if(n>REJEU_MAX)
+      ArrayResize(rejoues,REJEU_MAX);
+  }
+
+// Un graphique par symbole, sans rien qui montre le prix d'aujourd'hui
+bool OuvrirGraphique(int i)
+  {
+   if(rejeuGraphiqueI==i && rejeuGraphique>0)
+      return(true);
+   if(rejeuGraphique>0)
+      ChartClose(rejeuGraphique);
+   rejeuGraphiqueI=i;
+   rejeuGraphique=ChartOpen(noms[i],PERIOD_M30);
+   if(rejeuGraphique<=0)
+      return(false);
+   ChartSetInteger(rejeuGraphique,CHART_MODE,CHART_CANDLES);
+   ChartSetInteger(rejeuGraphique,CHART_AUTOSCROLL,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHIFT,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHOW_GRID,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHOW_BID_LINE,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHOW_ASK_LINE,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHOW_LAST_LINE,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHOW_OHLC,false);
+   ChartSetInteger(rejeuGraphique,CHART_SHOW_TRADE_LEVELS,false);
+   ChartSetInteger(rejeuGraphique,CHART_SCALE,3);
+   ChartIndicatorAdd(rejeuGraphique,0,hBandesM30[i]);
+   ChartIndicatorAdd(rejeuGraphique,1,hRsiM30[i]);
+   return(true);
+  }
+
+// Une photo par passage. La derniere bougie visible doit etre la cassure : jamais la suite.
+void EnvoyerRejoue()
+  {
+   if(rejeuFait>=ArraySize(rejoues))
+     {
+      rejeuEtape=3;
+      return;
+     }
+   Rejoue y=rejoues[rejeuFait];
+   if(!OuvrirGraphique(y.i))
+     {
+      rejeuMessage="MT5 n'a pas pu ouvrir le graphique";
+      rejeuEtape=3;
+      return;
+     }
+   int voulu=iBarShift(noms[y.i],PERIOD_M30,y.bougie,false);
+   int droite=(int)(ChartGetInteger(rejeuGraphique,CHART_FIRST_VISIBLE_BAR)-ChartGetInteger(rejeuGraphique,CHART_VISIBLE_BARS)+1);
+   rejeuAttente++;
+   if(rejeuAttente<2 || droite!=voulu)
+     {
+      if(rejeuAttente>8)
+        {
+         rejeuRates++;
+         rejeuFait++;
+         rejeuAttente=0;
+         return;
+        }
+      // Deux essais depuis la fin du graphique, puis une correction depuis la position actuelle
+      if(rejeuAttente<=2)
+         ChartNavigate(rejeuGraphique,CHART_END,-voulu);
+      else
+         ChartNavigate(rejeuGraphique,CHART_CURRENT_POS,droite-voulu);
+      ChartRedraw(rejeuGraphique);
+      return;
+     }
+   char image[];
+   if(!PrendreImage(rejeuGraphique,1000,560,image))
+      return;
+   int d=(int)SymbolInfoInteger(noms[y.i],SYMBOL_DIGITS);
+   string trade=noms[y.i]+"|"+(y.achat ? "achat" : "vente")+"|"+IntegerToString((long)y.entree-DecalagePasse(y.entree))+"|"+IntegerToString((long)y.sortie-DecalagePasse(y.sortie))+"|"+DoubleToString(y.prix,d)+"|"+DoubleToString(y.stop,d)+"|"+DoubleToString(y.objectif,d)+"|"+DoubleToString(y.fin,d)+"|"+DoubleToString(y.gain,3)+"|"+y.mesures;
+   char recu[];
+   string entetes;
+   int code=WebRequest("POST",AdresseSite+"/api/mt5/rejoue","Content-Type: image/png\r\nAuthorization: Bearer "+CodeLiaison+"\r\nX-Rejeu: "+rejeuId+"\r\nX-Trade: "+trade+"\r\n",15000,image,recu,entetes);
+   if(code==410)
+     {
+      FinirRejeu();
+      return;
+     }
+   if(code!=200)
+     {
+      Print("Journal, rejeu : le site repond ",IntegerToString(code));
+      if(rejeuAttente>8)
+        {
+         rejeuMessage="Le site ne recoit plus les photos";
+         rejeuEtape=3;
+        }
+      return;
+     }
+   rejeuFait++;
+   rejeuAttente=0;
+   // Place deja le graphique pour la photo suivante
+   if(rejeuFait<ArraySize(rejoues) && rejoues[rejeuFait].i==y.i)
+     {
+      ChartNavigate(rejeuGraphique,CHART_END,-iBarShift(noms[y.i],PERIOD_M30,rejoues[rejeuFait].bougie,false));
+      ChartRedraw(rejeuGraphique);
+      rejeuAttente=1;
+     }
+  }
+
+string EtatRejeu()
+  {
+   if(rejeuId=="")
+      return("");
+   string f="";
+   for(int i=0; i<9; i++)
+      f+=(i>0 ? "," : "")+IntegerToString(rejeuFiltres[i]);
+   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"]}");
   }
 
 //+------------------------------------------------------------------+
@@ -703,10 +1121,18 @@ void Photographier(long g)
   {
    char image[];
    Comment(""); // le texte du programme ne doit pas etre sur la photo
+   if(!PrendreImage(g,1280,720,image))
+      EnvoyerErreur("MT5 n'a pas pu photographier le graphique");
+   else
+      Transmettre("image/png",image);
+  }
+
+bool PrendreImage(long g,int largeur,int hauteur,char &image[])
+  {
    ChartRedraw(g);
    Sleep(300);
    FileDelete(FICHIER_PHOTO);
-   bool ok=ChartScreenShot(g,FICHIER_PHOTO,1280,720,ALIGN_RIGHT);
+   bool ok=ChartScreenShot(g,FICHIER_PHOTO,largeur,hauteur,ALIGN_RIGHT);
    int taille=0;
    for(int i=0; ok && i<15 && taille<1000; i++)
      {
@@ -718,12 +1144,7 @@ void Photographier(long g)
       FileClose(f);
      }
    FileDelete(FICHIER_PHOTO);
-   if(taille<1000)
-     {
-      EnvoyerErreur("MT5 n'a pas pu photographier le graphique");
-      return;
-     }
-   Transmettre("image/png",image);
+   return(taille>=1000);
   }
 
 void EnvoyerErreur(string texte)

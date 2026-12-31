@@ -1,0 +1,32 @@
+"""Rejeu du passé de bout en bout : application, vrai serveur local et programme MT5 simulé."""
+import subprocess
+from pathlib import Path
+from PIL import Image
+from playwright.sync_api import sync_playwright
+ICI = Path(__file__).resolve().parent; SORTIE = ICI / 'sortie'; SORTIE.mkdir(exist_ok=True)
+Image.new('RGB', (90, 60), '#0a7').save(SORTIE / 'c.jpg'); Image.effect_noise((1000, 560), 60).save('/tmp/mt5-photo.png'); erreurs = []; U = 'http://localhost:8765'
+def attendre(g, js, n=600):
+    for _ in range(n):
+        if g.evaluate(js): return
+        g.wait_for_timeout(100)
+    raise AssertionError('jamais vrai : ' + js + ' | ' + g.inner_text('#rj-msg') + ' | ' + str(erreurs))
+with sync_playwright() as p:
+    nav = p.chromium.launch()
+    for nom, l in (('ordi', 1440), ('mobile', 390)):
+        s = subprocess.Popen(['node', '--no-warnings', str(ICI / 'local.mjs'), str(SORTIE / 'c.jpg')], stdout=subprocess.PIPE); s.stdout.readline()
+        try:
+            g = nav.new_context(viewport={'width': l, 'height': 900}).new_page(); g.on('pageerror', lambda e: erreurs.append(str(e))); g.route('**/fonts.*/**', lambda r: r.abort()); g.goto(U); g.wait_for_timeout(1000)
+            for a, b in (('#ident', 'daouda'), ('#mdp', 'mot-de-passe-de-test'), ('#mdp2', 'mot-de-passe-de-test'), ('#code', 'cle-secrete-de-test-0123456789')): g.fill(a, b)
+            g.click('#bIn'); g.wait_for_selector('#conds input'); g.request.get(U + '/_test?exemples=daouda'); g.reload(); attendre(g, "k1.textContent==='9'"); k3 = g.inner_text('#k3')
+            g.click('#t-regl'); assert g.is_hidden('#rj-bloc'); g.click('#x-lier'); attendre(g, "document.getElementById('x-code').textContent.length===48"); assert g.is_visible('#rj-bloc') and g.is_disabled('#rj-ok') and 'Ouvrez MT5' in g.inner_text('#rj-msg')
+            m = subprocess.Popen(['sh', str(ICI / 'mt5.sh'), U, g.inner_text('#x-code'), '120', '3'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            attendre(g, "!document.getElementById('rj-ok').disabled"); g.select_option('#rj-mois', '3'); g.click('#rj-ok'); attendre(g, "document.getElementById('rj-msg').textContent.includes('Photo')"); assert g.is_visible('#rj-stop') and g.is_hidden('#rj-ok')
+            attendre(g, "document.getElementById('rj-msg').textContent.includes('terminé')"); attendre(g, "document.querySelectorAll('#rj-res tbody tr').length>1"); t = g.inner_text('#rj-res'); assert 'EUR/USD' in t and 'Total' in t and 'Taux nécessaire' in t and ('Trop peu' in t) == (int(t.split('Total')[1].split()[0]) < 20), t
+            g.click('#rj-res summary'); assert 'Cassures des bandes' in g.inner_text('#rj-res'); g.wait_for_timeout(3500); assert g.is_visible('#rj-res details table'), 'détail refermé'; assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'); g.locator('#rj-bloc').screenshot(path=str(SORTIE / f'rj-{nom}.png'))
+            assert g.inner_text('#k1') == '9' and g.inner_text('#k3') == k3, 'le Rejeu compte dans les résultats'
+            g.click('#t-histo'); assert 'Rejeu du passé' not in g.inner_text('#list'); g.check('#hRej'); attendre(g, "list.textContent.includes('Rejeu du passé')"); n = g.locator('#list .t').count(); assert n >= 5 and g.locator('#list [data-ph],#list [data-rm],#list [data-ed]').count() == 0; attendre(g, "document.querySelector('#list img').naturalWidth>0"); g.screenshot(path=str(SORTIE / f'rj-{nom}-histo.png')); g.uncheck('#hRej'); assert 'Rejeu du passé' not in g.inner_text('#list')
+            g.click('#t-regl'); assert g.is_hidden('#rj-ok'); g.click('#rj-non'); g.click('#rj-non'); attendre(g, "document.getElementById('rj-res').textContent===''&&!document.getElementById('rj-ok').hidden"); g.click('#t-histo'); assert g.is_hidden('#hRejL') and g.locator('#list .t').count() == 9
+        finally: subprocess.run(['pkill', '-x', 'essais']); s.terminate(); s.wait()
+    nav.close()
+assert not erreurs, erreurs
+print('Rejeu de bout en bout : tests réussis')
