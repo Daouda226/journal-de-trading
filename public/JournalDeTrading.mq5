@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "1.50"
+#property version   "1.60"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -616,7 +616,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
      }
-   string debut="{\"v\":5,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":6,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -944,13 +944,49 @@ bool OuvrirGraphique(int i)
    ChartSetInteger(rejeuGraphique,CHART_SHOW_LAST_LINE,false);
    ChartSetInteger(rejeuGraphique,CHART_SHOW_OHLC,false);
    ChartSetInteger(rejeuGraphique,CHART_SHOW_TRADE_LEVELS,false);
+   ChartSetInteger(rejeuGraphique,CHART_FOREGROUND,false);
    ChartSetInteger(rejeuGraphique,CHART_SCALE,3);
    ChartIndicatorAdd(rejeuGraphique,0,hBandesM30[i]);
    ChartIndicatorAdd(rejeuGraphique,1,hRsiM30[i]);
    return(true);
   }
 
-// Une photo par passage. La derniere bougie visible doit etre la cassure : jamais la suite.
+// Cache tout ce qui suit la cassure, et cale l'echelle des prix sur les seules bougies d'avant
+bool CacherLaSuite(int i,int voulu,int barres)
+  {
+   double hi[],lo[],haut[],bas[];
+   datetime t=iTime(noms[i],PERIOD_M30,voulu-1);
+   if(voulu<1 || t==0 || CopyHigh(noms[i],PERIOD_M30,voulu,barres,hi)!=barres || CopyLow(noms[i],PERIOD_M30,voulu,barres,lo)!=barres || !LireA(hBandesM30[i],1,voulu,barres,haut) || !LireA(hBandesM30[i],2,voulu,barres,bas))
+      return(false);
+   double x=hi[0];
+   double n=lo[0];
+   for(int j=0; j<barres; j++)
+     {
+      x=MathMax(x,MathMax(hi[j],haut[j]));
+      n=MathMin(n,MathMin(lo[j],bas[j]));
+     }
+   double marge=(x-n)*0.05;
+   if(marge<=0)
+      return(false);
+   ChartSetInteger(rejeuGraphique,CHART_SCALEFIX,true);
+   ChartSetDouble(rejeuGraphique,CHART_FIXED_MAX,x+marge);
+   ChartSetDouble(rejeuGraphique,CHART_FIXED_MIN,n-marge);
+   datetime loin=TimeTradeServer()+30*86400;
+   return(Masquer("suite-prix",0,t,loin,x+50*marge,n-50*marge) && Masquer("suite-rsi",1,t,loin,1000,-1000));
+  }
+
+bool Masquer(string nom,int fenetre,datetime de,datetime a,double haut,double bas)
+  {
+   ObjectDelete(rejeuGraphique,nom);
+   if(!ObjectCreate(rejeuGraphique,nom,OBJ_RECTANGLE,fenetre,de,haut,a,bas))
+      return(false);
+   ObjectSetInteger(rejeuGraphique,nom,OBJPROP_COLOR,ChartGetInteger(rejeuGraphique,CHART_COLOR_BACKGROUND));
+   ObjectSetInteger(rejeuGraphique,nom,OBJPROP_FILL,true);
+   ObjectSetInteger(rejeuGraphique,nom,OBJPROP_BACK,false);
+   return(true);
+  }
+
+// Une photo par passage. Elle part d'une bougie passee et la cassure est la derniere visible : jamais la suite.
 void EnvoyerRejoue()
   {
    if(rejeuFait>=ArraySize(rejoues))
@@ -966,9 +1002,16 @@ void EnvoyerRejoue()
       return;
      }
    int voulu=iBarShift(noms[y.i],PERIOD_M30,y.bougie,false);
-   int droite=(int)(ChartGetInteger(rejeuGraphique,CHART_FIRST_VISIBLE_BAR)-ChartGetInteger(rejeuGraphique,CHART_VISIBLE_BARS)+1);
+   int premiere=(int)ChartGetInteger(rejeuGraphique,CHART_FIRST_VISIBLE_BAR);
+   int visibles=(int)ChartGetInteger(rejeuGraphique,CHART_VISIBLE_BARS);
+   int parBougie=8; // pixels par bougie a l'echelle 3
+   if(ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)>0)
+      parBougie=(int)MathMax(1,MathRound((double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_PIXELS)/(double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)));
+   int barres=(int)MathMax(40,MathFloor(800.0/parBougie));
+   // Un graphique large ne peut pas montrer une cassure recente aussi pres du bord gauche
+   int cible=(int)MathMax(voulu+barres-1,visibles-1);
    rejeuAttente++;
-   if(rejeuAttente<2 || droite!=voulu)
+   if(rejeuAttente<2 || premiere!=cible)
      {
       if(rejeuAttente>8)
         {
@@ -979,15 +1022,32 @@ void EnvoyerRejoue()
         }
       // Deux essais depuis la fin du graphique, puis une correction depuis la position actuelle
       if(rejeuAttente<=2)
-         ChartNavigate(rejeuGraphique,CHART_END,-voulu);
+         ChartNavigate(rejeuGraphique,CHART_END,-(int)MathMax(0,cible-visibles+1));
       else
-         ChartNavigate(rejeuGraphique,CHART_CURRENT_POS,droite-voulu);
+         ChartNavigate(rejeuGraphique,CHART_CURRENT_POS,premiere-cible);
       ChartRedraw(rejeuGraphique);
       return;
      }
+   barres=cible-voulu+1;
+   int largeur=barres*parBougie+200;
    char image[];
-   if(!PrendreImage(rejeuGraphique,1000,560,image))
+   if(largeur>2400 || !CacherLaSuite(y.i,voulu,barres))
+     {
+      rejeuRates++;
+      rejeuFait++;
+      rejeuAttente=0;
       return;
+     }
+   if(!PrendreImage(rejeuGraphique,largeur,560,ALIGN_LEFT,image))
+     {
+      if(rejeuAttente>8)
+        {
+         rejeuRates++;
+         rejeuFait++;
+         rejeuAttente=0;
+        }
+      return;
+     }
    int d=(int)SymbolInfoInteger(noms[y.i],SYMBOL_DIGITS);
    string trade=noms[y.i]+"|"+(y.achat ? "achat" : "vente")+"|"+IntegerToString((long)y.entree-DecalagePasse(y.entree))+"|"+IntegerToString((long)y.sortie-DecalagePasse(y.sortie))+"|"+DoubleToString(y.prix,d)+"|"+DoubleToString(y.stop,d)+"|"+DoubleToString(y.objectif,d)+"|"+DoubleToString(y.fin,d)+"|"+DoubleToString(y.gain,3)+"|"+y.mesures;
    char recu[];
@@ -1010,13 +1070,6 @@ void EnvoyerRejoue()
      }
    rejeuFait++;
    rejeuAttente=0;
-   // Place deja le graphique pour la photo suivante
-   if(rejeuFait<ArraySize(rejoues) && rejoues[rejeuFait].i==y.i)
-     {
-      ChartNavigate(rejeuGraphique,CHART_END,-iBarShift(noms[y.i],PERIOD_M30,rejoues[rejeuFait].bougie,false));
-      ChartRedraw(rejeuGraphique);
-      rejeuAttente=1;
-     }
   }
 
 string EtatRejeu()
@@ -1121,18 +1174,19 @@ void Photographier(long g)
   {
    char image[];
    Comment(""); // le texte du programme ne doit pas etre sur la photo
-   if(!PrendreImage(g,1280,720,image))
+   if(!PrendreImage(g,1280,720,ALIGN_RIGHT,image))
       EnvoyerErreur("MT5 n'a pas pu photographier le graphique");
    else
       Transmettre("image/png",image);
   }
 
-bool PrendreImage(long g,int largeur,int hauteur,char &image[])
+// ALIGN_RIGHT : toujours les prix les plus recents. ALIGN_LEFT : a partir de la premiere bougie visible.
+bool PrendreImage(long g,int largeur,int hauteur,ENUM_ALIGN_MODE cote,char &image[])
   {
    ChartRedraw(g);
    Sleep(300);
    FileDelete(FICHIER_PHOTO);
-   bool ok=ChartScreenShot(g,FICHIER_PHOTO,largeur,hauteur,ALIGN_RIGHT);
+   bool ok=ChartScreenShot(g,FICHIER_PHOTO,largeur,hauteur,cote);
    int taille=0;
    for(int i=0; ok && i<15 && taille<1000; i++)
      {

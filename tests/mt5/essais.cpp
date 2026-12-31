@@ -1,9 +1,10 @@
 #include "simulateur.h"
 #include <array>
+#include <set>
 void Afficher(); void Garder(); bool DansHoraires(); void Echanger(); void Controler(ulong); void Executer(string, string, bool, double); bool EnTest(); void Tester(); datetime HeureGmt(); bool MarcheOuvert(string); string Verifier(int, bool); string ToutBon(); double StopTest(int, bool); bool Lire(int, int, int, Tab<double> &);
 void PreparerPhoto(string, string, string); void ContinuerPhoto(); void FinirPhoto(); void Photographier(long); void EnvoyerErreur(string); void Transmettre(string, Tab<char> &); bool LirePeriode(string, ENUM_TIMEFRAMES &);
 double StopPlan(int, bool); bool PlaceLibre(string, ulong); string Pause(); bool EstOr(string); long Decalage();
-bool LireA(int, int, int, int, Tab<double> &); double StopA(int, bool, int, double); bool HeureDuPlan(datetime); bool SansAnnonceA(string, datetime); string Signal(int, bool, int, int); bool PrendreImage(long, int, int, Tab<char> &);
+bool LireA(int, int, int, int, Tab<double> &); double StopA(int, bool, int, double); bool HeureDuPlan(datetime); bool SansAnnonceA(string, datetime); string Signal(int, bool, int, int); bool PrendreImage(long, int, int, ENUM_ALIGN_MODE, Tab<char> &); bool CacherLaSuite(int, int, int); bool Masquer(string, int, datetime, datetime, double, double);
 struct Rejoue; void LancerRejeu(string, int); void FinirRejeu(); void ContinuerRejeu(); bool HistoriquePret(int); bool Ete(datetime); datetime DernierDimanche(int, int); long DecalagePasse(datetime); bool Rejouer(int); bool Denouer(Rejoue &, Tab<MqlRates> &, int, int, int, double); string Mesures(int, bool, int, int, double, double); void Classer(); bool OuvrirGraphique(int); void EnvoyerRejoue(); string EtatRejeu();
 #include "programme.inc"
 int faits = 0;
@@ -97,7 +98,7 @@ int main(int argc, char **argv) {
   VRAI(DernierDimanche(2026, 3) == 1774746000 && DernierDimanche(2026, 10) == 1792890000 && Ete(1780000000) && !Ete(1798624800)); neuf(); VRAI(DecalagePasse(1780000000) == 10800 && DecalagePasse(1798624800) == 7200);
   { int total = 0, compares = 0, gagnes = 0; long photos = 0; string dernier; std::vector<std::pair<string, string>> recus;
     M::web = [&](const string &u, const string &h, const string &d, string &) { photos++; recus.push_back({h, d}); dernier = u; return 200; }; M::photo = "\x89PNG" + string(5000, 'x');
-    for (unsigned graine : {3u, 11u, 29u, 57u, 101u, 211u}) {
+    std::vector<std::pair<int, int>> tailles = {{100, 8}, {60, 8}, {190, 8}, {100, 16}, {240, 8}, {130, 8}}; int tour = 0; for (unsigned graine : {3u, 11u, 29u, 57u, 101u, 211u}) { M::largeurFenetre = tailles[tour].first; M::pixels = tailles[tour++].second;
       neuf(); Symb plein = marche(4300, graine, TimeTradeServer()); M::symboles["EURUSD"] = plein; M::annonces.push_back({"USD", {plein.rates[3000].time, 3}}); LancerRejeu("abc", 3); for (int k = 0; k < 5 && rejeuEtape == 1; k++) ContinuerRejeu(); VRAI(rejeuEtape >= 2);
       VRAI(rejeuFiltres[0] > 50 && rejeuFiltres[1] > 0 && rejeuFiltres[8] == ArraySize(rejoues)); for (int k = 1; k < 9; k++) VRAI(rejeuFiltres[k] <= rejeuFiltres[k - 1]); for (int k = 1; k < ArraySize(rejoues); k++) VRAI(rejoues[k].entree < rejoues[k - 1].entree);
       auto liste = rejoues.v; int libres = rejeuFiltres[6], avant = ArraySize(rejoues); datetime garde = M::maintenant; int trouves = 0;
@@ -107,9 +108,9 @@ int main(int argc, char **argv) {
       VRAI(trouves == libres); M::symboles["EURUSD"] = plein;
       for (auto &y : liste) { total++; gagnes += y.gain > 0; auto &R = plein.rates; int i = 0; while (R[i].time != y.entree) i++; double s = y.achat ? 1 : -1, sp = .00012, risque = (y.prix - y.stop) * s; VRAI(R[i - 1].time == y.bougie && risque > 0 && std::abs((y.objectif - y.prix) * s - 2 * risque) < 1e-9 && std::abs(y.prix - (R[i].open + (y.achat ? sp : 0))) < 1e-9);
         for (; R[i].time < y.sortie; i++) VRAI(y.achat ? R[i].low > y.stop && R[i].high < y.objectif : R[i].high + sp < y.stop && R[i].low + sp > y.objectif); VRAI(std::abs((y.fin - y.prix) * s / risque - y.gain) < 1e-9 && y.gain <= 2.5); }
-      recus.clear(); photos = 0; int tours = 0; while (rejeuEtape == 2 && tours++ < 2000) { int f = rejeuFait; Rejoue y = f < ArraySize(rejoues) ? rejoues[f] : Rejoue(); ContinuerRejeu(); if (rejeuEtape == 2 && rejeuFait == f + 1) VRAI(plein.rates[4300 - M::photoDroite].time == y.bougie && recus.back().first.find("X-Trade: EURUSD|" + string(y.achat ? "achat" : "vente") + "|") != string::npos); }
-      VRAI(photos == avant && rejeuEtape == 3 && M::graphs.size() == (avant ? 1u : 0u) && EtatRejeu().find("\"e\":3") != string::npos); FinirRejeu(); VRAI(M::graphs.empty() && EtatRejeu() == ""); }
-    VRAI(total > 5); std::cout << "Rejeu : " << compares << " instants comparés au direct, " << total << " trades, " << gagnes << " gagnés\n";
+      recus.clear(); photos = 0; int tours = 0; std::set<int> positions; while (rejeuEtape == 2 && tours++ < 2000) { int f = rejeuFait; Rejoue y = f < ArraySize(rejoues) ? rejoues[f] : Rejoue(); ContinuerRejeu(); if (rejeuEtape == 2 && rejeuFait == f + 1) { int b = iBarShift("EURUSD", PERIOD_M30, y.bougie, false); auto &R = plein.rates; VRAI(M::photoGauche > b + 38 && M::photoDroite < b); VRAI(M::caches["suite-prix"] == R[4300 - b + 1].time && M::caches["suite-rsi"] == R[4300 - b + 1].time); double x = 0, n = 9; for (int k = b; k <= M::photoGauche; k++) { x = std::max(x, R[4300 - k].high); n = std::min(n, R[4300 - k].low); } VRAI(M::fixeHaut > x && M::fixeBas < n && M::fixeHaut - M::fixeBas < 3 * (x - n)); positions.insert(M::photoGauche); } if (rejeuEtape == 2 && rejeuFait == f + 1) VRAI( recus.back().first.find("X-Trade: EURUSD|" + string(y.achat ? "achat" : "vente") + "|") != string::npos); }
+      VRAI((int)positions.size() >= avant - 2 && photos == avant && rejeuEtape == 3 && M::graphs.size() == (avant ? 1u : 0u) && EtatRejeu().find("\"e\":3") != string::npos); FinirRejeu(); VRAI(M::graphs.empty() && EtatRejeu() == ""); }
+    M::largeurFenetre = 100; M::pixels = 8; VRAI(total > 5); std::cout << "Rejeu : " << compares << " instants comparés au direct, " << total << " trades, " << gagnes << " gagnés\n";
     // Graphique qui ne bouge pas : aucune photo fausse ; site en panne ; arrêt demandé ; historique absent
     neuf(); Symb plein = marche(4300, 3, TimeTradeServer()); for (unsigned g = 3; ; g++) { M::symboles["EURUSD"] = plein = marche(4300, g, TimeTradeServer()); LancerRejeu("abc", 3); for (int k = 0; k < 5 && rejeuEtape == 1; k++) ContinuerRejeu(); if (rejeuEtape == 2) break; FinirRejeu(); }
     photos = 0; int n = ArraySize(rejoues); M::navigue = false; for (int i = 0; i < n * 10 + 5; i++) ContinuerRejeu(); M::navigue = true; VRAI(photos == 0 && rejeuRates == n && rejeuEtape == 3); FinirRejeu();
