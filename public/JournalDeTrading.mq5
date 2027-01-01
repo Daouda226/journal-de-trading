@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.10"
+#property version   "2.11"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -72,7 +72,7 @@ int photoAttente=0;
 
 // Rejeu du passe : les signaux du plan retrouves dans l'historique des prix
 #define REJEU_MAX 3000   // photos ; les resultats comptent tous les trades
-#define REJEU_JOUR 500   // photos que le site accepte par jour
+#define REJEU_JOUR 900   // photos que le site accepte par jour
 #define ANNEES 60     // a partir de 2000
 struct Rejoue
   {

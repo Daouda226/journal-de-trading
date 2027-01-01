@@ -154,12 +154,12 @@ async function ajouterPhoto(env, moi, grande, petite) {
   } catch (e) { await env.PHOTOS.delete(moi + '/' + id).catch(() => {}); throw e }
   return id;
 }
-// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (500 par jour : Cloudflare offre 1 000 écritures KV par jour, le reste sert aux photos des vrais trades)
+// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (900 par jour : Cloudflare offre 1 000 écritures KV par jour, le reste sert aux photos des vrais trades)
 async function ajouterRejouee(env, moi, o) {
   const B = env.BASE; if (extension(o) !== 'png' || o.length > 600000) throw new Erreur('image');
   const { limiteMo } = await lireStockage(B), u = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
   if (u.o + o.length > limiteMo * 1e6) throw new Erreur('quota_compte', 413);
-  if (!await compter(B, `rejeu:${moi}:` + new Date().toISOString().slice(0, 10), 500, Date.now() + 2 * 864e5)) throw new Erreur('rejeu_jour', 429);
+  if (!await compter(B, `rejeu:${moi}:` + new Date().toISOString().slice(0, 10), 900, Date.now() + 2 * 864e5)) throw new Erreur('rejeu_jour', 429);
   const id = randomUUID() + '.png';
   await env.PHOTOS.put(moi + '/' + id, o).catch(e => { console.error(e); throw new Erreur('stockage_plein', 507) });
   await B.prepare("insert into photos (compte, id, octets, lieu, ref) values (?, ?, ?, 'petite', null)").bind(moi, id, o.length).run();
