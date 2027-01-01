@@ -1,6 +1,6 @@
 {
 const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const F=['actif','sens','ut','date','resu','pnl','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
+const F=['actif','sens','ut','date','resu','pnl','risque','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
 const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trader','trade','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
 let ia=null,moi=null;
 let enLigne=false,uid=null,trades=[],rejoues=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,photo2=null,photo2Id=null,mouv=[],base=[],attente=[],envoi=false,vPhoto=null,vUrl='',prep=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
@@ -167,7 +167,7 @@ $('bClr2').onclick=()=>{deconfirmer();photo2=photo2Id=null;voirSortie('')};
 const coches=i=>[...$(i).querySelectorAll('input:checked')].map(x=>x.value);
 function puces(i,l,deja){$(i).lastElementChild.innerHTML=l.map(x=>`<label><input type="checkbox" value="${esc(x)}"${deja.includes(x)?' checked':''}><span>${esc(x)}</span></label>`).join('')}
 function voirCloture(){
-  const o=$('resu').value==='ouvert';$('cloture').hidden=o;$('finL').hidden=!edit;$('conds').hidden=!mesConds().length;
+  const o=$('resu').value==='ouvert';$('cloture').hidden=o;$('finL').hidden=!edit;$('risqueL').hidden=!!edit&&trades.find(t=>t.id===edit)?.mt5?.risque>0;$('conds').hidden=!mesConds().length;
   if(!o&&edit&&!$('fin').value)$('fin').value=now().slice(0,10);
 }
 // Reprend les listes des réglages en gardant ce qui est déjà coché
@@ -239,7 +239,7 @@ function direMesures(m,servi){
 // Vrai taux de réussite possible pour g réussis sur n (intervalle de Wilson, 5 % de risque de chaque côté)
 function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
 // Résultat en fois le risque. Le Rejeu ne connaît ni swap ni glissement : on retire des frais estimés. Un vrai trade MT5 les contient déjà.
-const fraisR=()=>(rules.frais??5)/100,enR=t=>typeof t.rejeu?.r==='number'?t.rejeu.r-fraisR():t.mt5?.risque>0&&typeof t.pnl==='number'?t.pnl/t.mt5.risque:null;
+const fraisR=()=>(rules.frais??5)/100,enR=t=>typeof t.rejeu?.r==='number'?t.rejeu.r-fraisR():(t.mt5?.risque||t.risque)>0&&typeof t.pnl==='number'?t.pnl/(t.mt5?.risque||t.risque):null;
 // Taux à dépasser pour gagner de l'argent, d'après la taille moyenne des gains et des pertes. En fois le risque si possible, sinon en argent
 function seuilRentable(groupe){
   const m=a=>a.reduce((x,y)=>x+y,0)/a.length,prix=t=>typeof t.pnl==='number'?t.pnl:null;
@@ -275,7 +275,8 @@ $('f').onsubmit=async e=>{
   if(!photo&&!photoId&&!(edit&&!trades.find(t=>t.id===edit)?.photo)){$('fMsg').textContent='Ajoutez la photo du graphique : elle est obligatoire pour enregistrer.';$('drop').classList.add('on');$('drop').scrollIntoView({block:'center'});return}
   finirAutre();if($('actif').value==='autre'){$('fMsg').textContent='Indiquez le nom de la devise.';$('autre').focus();return}
   const v=Object.fromEntries(F.map(i=>[i,$(i).value.trim()])),msg=$('fMsg');
-  for(const i of['pnl']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
+  for(const i of['pnl','risque']){const n=num(v[i]);if(v[i]&&n===null){msg.textContent='Vérifiez les montants : un champ ne contient pas un nombre.';$(i).focus();return}v[i]=n}
+  if(v.risque!==null&&v.risque<=0){msg.textContent='La somme risquée doit être plus grande que zéro. Laissez la case vide si vous ne la connaissez pas.';$('risque').focus();return}
   if(v.resu==='ouvert')v.pnl=null;else if(v.pnl!==null)v.pnl=v.resu==='perdu'?-Math.abs(v.pnl):v.resu==='gagne'?Math.abs(v.pnl):v.pnl;
   if(edit&&fige(trades.find(t=>t.id===edit))){clearForm();msg.textContent='Ce trade est déjà clôturé : il ne peut plus être modifié.';return}
   if(fige(v)&&!v.pnl){msg.textContent=`Indiquez le montant ${v.resu==='gagne'?'gagné':'perdu'} : il ne pourra plus être ajouté ensuite.`;$('pnl').focus();return}
@@ -338,7 +339,7 @@ async function envoyer(){
 setInterval(()=>{if(attente.length&&uid&&!document.hidden&&!ctl&&!saving&&!envoi)charger()},60000);
 function load(id){
   const t=trades.find(t=>t.id===id);if(!t||fige(t)||t.attente)return;clearForm();edit=id;
-  for(const i of F)poser(i,i==='pnl'&&typeof t.pnl==='number'?String(t.resu==='perdu'?Math.abs(t.pnl):t.pnl):t[i]??'');
+  for(const i of F)poser(i,i==='pnl'&&typeof t.pnl==='number'?String(t.resu==='perdu'?Math.abs(t.pnl):t.pnl):i==='risque'&&t.risque?String(t.risque).replace('.',','):t[i]??'');
   photoId=t.photo||null;showPhoto(photoId?B.lien(photoId):'');photo2Id=t.photo2||null;voirSortie(photo2Id?B.lien(photo2Id):'');$('fin').value=t.resu==='ouvert'?'':quand(t).slice(0,10);voirListes(undefined,t.erreurs||[]);
   $('fT').textContent='Modifier le trade';$('bSave').textContent='Enregistrer les changements';$('bCancel').hidden=false;$('fMsg').textContent='';tab('trade');scrollTo(0,0);
 }
@@ -349,7 +350,7 @@ const ecartStop=t=>{const e=Math.abs(t.entree-t.sl),or=/XAU|GOLD|^or$/i.test(t.a
 const pool=()=>{const q=$('q').value.toLowerCase(),r=$('fr').value;return(voirRejoues?rejoues:trades).filter(t=>(!cat||t.actif===cat)&&(!$('fu').value||t.ut===$('fu').value)&&(!r||t.resu===r)&&(!q||[t.actif,t.com,...(t.erreurs||[])].join(' ').toLowerCase().includes(q)))};
 function drawList(){
   const a=pool();
-  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t"><div class="ph">${t.photo2||t.vue2?`<figure>${pic(t.photo,t.vue)}<figcaption>Entrée</figcaption></figure><figure>${pic(t.photo2,t.vue2)}<figcaption>Sortie</figcaption></figure>`:pic(t.photo,t.vue)}</div><div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3>${t.rejeu?`<p class="mute">Rejeu du passé : ${t.rejeu.r>0?'+':'−'}${Math.abs(t.rejeu.r).toLocaleString('fr-FR',{maximumFractionDigits:1})} fois le risque${t.rejeu.lots?` · ${t.rejeu.lots.toLocaleString('fr-FR',{maximumFractionDigits:3})} lot · stop à ${ecartStop(t)}`:''}</p>`:''}${t.mt5?`<p class="mute">MT5${t.mt5.demo?', compte démo':''}${t.mt5.lots?` : ${t.mt5.lots.toLocaleString('fr-FR')} lot à ${t.mt5.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}`:''}${t.resu==='ouvert'&&t.mt5.ticket?'. Se clôture tout seul.':''}</p>`:''}<p class="mute">${esc(day(t.date))}${t.fin&&t.fin.slice(0,10)!==t.date.slice(0,10)?', clôturé le '+esc(day(t.fin)):''}</p>${t.attente?`<p class="${t.erreur?'loss':'mute'}">${t.erreur?'Pas encore envoyé. '+esc(ENVOI[t.erreur]||'Le serveur a refusé ce trade. Nouvel essai bientôt.'):'En attente d’Internet, gardé sur cet appareil'}</p>`:''}${t.com?`<p style="margin-top:6px"><b>Commentaires</b><br>${esc(t.com)}</p>`:''}${t.erreurs?.length?`<p style="margin-top:6px"><b>Erreurs</b><br>${esc(t.erreurs.join(', '))}</p>`:''}${t.conditions?`<p class="mute">Conditions respectées : ${t.conditions.n-t.conditions.manque.length} sur ${t.conditions.n}${t.conditions.manque.length?'. Manque : '+esc(t.conditions.manque.join(', ')):''}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}${t.attente||!fige(t)?'':t.rejeu?'':(b=>b&&`<div class="row">${b}</div>`)((t.photo?'':`<button data-ph="photo" data-id="${esc(t.id)}">Ajouter la photo d’entrée</button>`)+(t.photo2?'':`<button data-ph="photo2" data-id="${esc(t.id)}">Ajouter la photo de sortie</button>`)+(t.mt5?.auto&&!t.mt5.complete?`<button data-cpl="${esc(t.id)}">Ajouter erreurs et commentaire</button>`:''))}${fige(t)&&!t.erreur?'':`<div class="row">${t.attente?'':`<button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button>`}<button data-rm="${esc(t.id)}">Supprimer</button></div>`}</div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
+  $('list').innerHTML=a.length?a.slice(0,shown).map(t=>`<div class="t"><div class="ph">${t.photo2||t.vue2?`<figure>${pic(t.photo,t.vue)}<figcaption>Entrée</figcaption></figure><figure>${pic(t.photo2,t.vue2)}<figcaption>Sortie</figcaption></figure>`:pic(t.photo,t.vue)}</div><div><h3>${esc(t.actif+(PLUS[t.actif]||''))} · ${t.sens==='vente'?'Vente':'Achat'}${t.ut?' · '+esc(t.ut):''}</h3>${t.rejeu?`<p class="mute">Rejeu du passé : ${t.rejeu.r>0?'+':'−'}${Math.abs(t.rejeu.r).toLocaleString('fr-FR',{maximumFractionDigits:1})} fois le risque${t.rejeu.lots?` · ${t.rejeu.lots.toLocaleString('fr-FR',{maximumFractionDigits:3})} lot · stop à ${ecartStop(t)}`:''}</p>`:''}${!t.rejeu&&enR(t)!==null?`<p class="mute">${enR(t)>0?'+':enR(t)<0?'−':''}${Math.abs(enR(t)).toLocaleString('fr-FR',{maximumFractionDigits:1})} fois le risque</p>`:''}${t.mt5?`<p class="mute">MT5${t.mt5.demo?', compte démo':''}${t.mt5.lots?` : ${t.mt5.lots.toLocaleString('fr-FR')} lot à ${t.mt5.prix.toLocaleString('fr-FR',{maximumFractionDigits:5})}`:''}${t.resu==='ouvert'&&t.mt5.ticket?'. Se clôture tout seul.':''}</p>`:''}<p class="mute">${esc(day(t.date))}${t.fin&&t.fin.slice(0,10)!==t.date.slice(0,10)?', clôturé le '+esc(day(t.fin)):''}</p>${t.attente?`<p class="${t.erreur?'loss':'mute'}">${t.erreur?'Pas encore envoyé. '+esc(ENVOI[t.erreur]||'Le serveur a refusé ce trade. Nouvel essai bientôt.'):'En attente d’Internet, gardé sur cet appareil'}</p>`:''}${t.com?`<p style="margin-top:6px"><b>Commentaires</b><br>${esc(t.com)}</p>`:''}${t.erreurs?.length?`<p style="margin-top:6px"><b>Erreurs</b><br>${esc(t.erreurs.join(', '))}</p>`:''}${t.conditions?`<p class="mute">Conditions respectées : ${t.conditions.n-t.conditions.manque.length} sur ${t.conditions.n}${t.conditions.manque.length?'. Manque : '+esc(t.conditions.manque.join(', ')):''}</p>`:''}${t.avis?`<p class="mute">Avis avant l’entrée : ${esc(t.avis.titre)}</p>`:''}${t.attente||!fige(t)?'':t.rejeu?'':(b=>b&&`<div class="row">${b}</div>`)((t.photo?'':`<button data-ph="photo" data-id="${esc(t.id)}">Ajouter la photo d’entrée</button>`)+(t.photo2?'':`<button data-ph="photo2" data-id="${esc(t.id)}">Ajouter la photo de sortie</button>`)+(t.mt5?.auto&&!t.mt5.complete?`<button data-cpl="${esc(t.id)}">Ajouter erreurs et commentaire</button>`:''))}${fige(t)&&!t.erreur?'':`<div class="row">${t.attente?'':`<button data-ed="${esc(t.id)}">${t.resu==='ouvert'?'Clôturer ou modifier':'Modifier'}</button>`}<button data-rm="${esc(t.id)}">Supprimer</button></div>`}</div><div class="amt ${t.resu==='gagne'?'win':t.resu==='perdu'?'loss':''}">${RES[t.resu]||''}${typeof t.pnl==='number'?'<br>'+esc(money(t.pnl)):''}</div></div>`).join('')
     :`<div class="empty"><h3>${trades.length?'Aucun trade ne correspond':loaded?'Votre historique est vide':'Chargement…'}</h3>${loaded&&!trades.length?'<p>Commencez par saisir vos anciens trades avec leur photo : la comparaison devient utile à partir de quelques dizaines de trades clôturés.</p>':''}</div>`;
   $('more').hidden=a.length<=shown;
 }
@@ -402,7 +403,7 @@ $('cplNon').onclick=()=>$('cpl').close();
 $('cplF').onsubmit=async e=>{e.preventDefault();$('cplOk').disabled=true;try{await B.completer(cplId,{erreurs:coches('cplE'),com:$('cplC').value.trim()},uid);$('cpl').close();await charger()}catch(x){$('cplM').textContent=ERRC[x?.code]||'Échec. Réessayez.'}finally{$('cplOk').disabled=false}};
 
 function csv(l){
-  const c=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^-?[\d,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},k=['date','fin','actif','sens','ut','resu','pnl','com','erreurs'];
+  const c=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^-?[\d,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},k=['date','fin','actif','sens','ut','resu','pnl','risque','com','erreurs'];
   return '\ufeff'+[['Date','Clôture','Devise','Sens','Unité','Résultat','Gain ou perte','Commentaires','Erreurs'].map(c).join(';'),...l.map(t=>k.map(x=>c(x==='resu'?RES[t.resu]:x==='erreurs'?(t.erreurs||[]).join(', '):typeof t[x]==='number'?String(t[x]).replace('.',','):t[x])).join(';'))].join('\r\n');
 }
 function telecharger(b,nom){const l=document.createElement('a');l.href=URL.createObjectURL(b);l.download=nom;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),60000)}

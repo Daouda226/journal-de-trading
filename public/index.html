@@ -133,6 +133,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <label class="full">Date<input id="date" type="date" required></label>
 <label>Résultat<select id="resu"><option value="ouvert">En cours</option><option value="gagne">Réussi</option><option value="perdu">Perdant</option><option value="neutre">Neutre</option></select></label>
 <label>Gain ou perte<input id="pnl" inputmode="decimal" placeholder="Montant"></label>
+<label class="full" id="risqueL">Somme risquée (facultatif)<input id="risque" inputmode="decimal" placeholder="Ce que vous perdez si le stop est touché"></label>
 <div class="full" id="cloture" hidden>
 <label id="finL" hidden>Date de clôture<input id="fin" type="date"></label>
 <fieldset class="puces" id="errs"><legend>Erreurs commises (facultatif)</legend><div></div></fieldset>
@@ -271,8 +272,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=50"></script>
-<script src="fichiers.js?v=50"></script>
-<script src="criteres.js?v=50"></script>
-<script src="app.js?v=50"></script>
+<script src="backend.js?v=51"></script>
+<script src="fichiers.js?v=51"></script>
+<script src="criteres.js?v=51"></script>
+<script src="app.js?v=51"></script>
 </body></html>

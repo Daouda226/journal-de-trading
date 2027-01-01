@@ -15,6 +15,7 @@ assert.equal(voir(t(19, 1, 1, -1000), t(19, 1, 1, -1000), { auto: false })[0], '
 const rj = (n, r, pnl) => Array.from({ length: n }, () => ({ resu: r > 0 ? 'gagne' : 'perdu', pnl, rejeu: { r } })), vrai1 = (n, r) => Array.from({ length: n }, () => ({ resu: r > 0 ? 'gagne' : 'perdu', pnl: r * 20, mt5: { risque: 20 } }));
 { const l = [...rj(40, 1, 200), ...rj(20, -1, -200)], [a, h] = voir(l, l); assert(a.startsWith('Conforme')); assert.match(h, /<dd>53 %<\/dd>/); assert.match(h, /\+17 fois le risque/); assert.match(h, /5 % de frais/); assert.match(voir(l, l, { frais: 0 })[1], /<dd>50 %<\/dd>/); }
 { const l = [...rj(30, 1, 200), ...vrai1(30, -1)], [, h] = voir(l, l); assert.match(h, /<dd>51 %<\/dd>/); assert(!/<dd>9 %/.test(h)) } // en argent : 20 / 220 = 9 %, faux
+{ const l = [...rj(30, 1, 200), ...t(0, 30, 20, -20).map(x => ({ ...x, risque: 20 }))]; assert.match(voir(l, l)[1], /<dd>51 %<\/dd>/) } // saisis à la main avec leur somme risquée
 { const l = [...rj(6, 1, 200), ...t(6, 6, 20, -20).map(x => ({ ...x }))]; assert.match(voir(l, l)[1], /votre|moyens/) }
 // Une stratégie sans avantage (33 % de réussite à 1/2) ne doit presque jamais être déclarée conforme
 let x = 7; const hasard = () => (x = (x * 48271) % 2147483647) / 2147483647, taux = (n, p) => { let c = 0; for (let k = 0; k < 4000; k++) { const g = Array.from({ length: n }, () => hasard() < p).filter(Boolean).length; if (voir(t(g, n - g), t(50, 50))[0].startsWith('Conforme')) c++ } return c / 40 };

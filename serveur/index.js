@@ -197,7 +197,7 @@ function trade(t) {
   return {
     actif: texte(t.actif, 60).trim(), sens: choix(t.sens, ['achat', 'vente']), ut: texte(t.ut, 10), strat: texte(t.strat, 100),
     entree: nombre(t.entree), sl: nombre(t.sl), tp: nombre(t.tp), date: t.date, resu: choix(t.resu, ['ouvert', 'gagne', 'perdu', 'neutre']),
-    pnl: nombre(t.pnl), com: texte(t.com, 5000), photo: t.photo || null, sig: texte(t.sig, 700),
+    pnl: nombre(t.pnl), ...(t.risque > 0 ? { risque: nombre(t.risque) } : {}), com: texte(t.com, 5000), photo: t.photo || null, sig: texte(t.sig, 700),
     avis: t.avis ? { titre: texte(t.avis.titre, 60), n: nombre(t.avis.n), taux: nombre(t.avis.taux) } : null,
     // fin : date de clôture ; photo2 : photo de sortie ; conditions : liste de contrôle au moment de l'entrée
     fin: t.resu !== 'ouvert' && t.fin || null, photo2: t.resu !== 'ouvert' && t.photo2 || null, erreurs: t.resu === 'ouvert' ? [] : liste(t.erreurs, 15, 40),
