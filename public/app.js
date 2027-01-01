@@ -238,24 +238,30 @@ function direMesures(m,servi){
 }
 // Vrai taux de réussite possible pour g réussis sur n (intervalle de Wilson, 5 % de risque de chaque côté)
 function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
-// Taux à dépasser pour gagner de l'argent, d'après la taille moyenne des gains et des pertes
+// Résultat en fois le risque. Le Rejeu ne connaît ni swap ni glissement : on retire des frais estimés. Un vrai trade MT5 les contient déjà.
+const fraisR=()=>(rules.frais??5)/100,enR=t=>typeof t.rejeu?.r==='number'?t.rejeu.r-fraisR():t.mt5?.risque>0&&typeof t.pnl==='number'?t.pnl/t.mt5.risque:null;
+// Taux à dépasser pour gagner de l'argent, d'après la taille moyenne des gains et des pertes. En fois le risque si possible, sinon en argent
 function seuilRentable(groupe){
-  if(rules.auto!==false)for(const[l,de]of[[groupe,'groupe'],[[...closed(),...rejoues],'tous']]){
-    const g=l.filter(t=>t.resu==='gagne'&&t.pnl>0).map(t=>t.pnl),p=l.filter(t=>t.resu==='perdu'&&t.pnl<0).map(t=>-t.pnl),m=a=>a.reduce((x,y)=>x+y,0)/a.length;
-    if(g.length>4&&p.length>4)return{v:Math.max(1,Math.min(99,m(p)/(m(p)+m(g))*100)),de}
+  const m=a=>a.reduce((x,y)=>x+y,0)/a.length,prix=t=>typeof t.pnl==='number'?t.pnl:null;
+  if(rules.auto!==false)for(const[l,de]of[[groupe,'groupe'],[[...closed(),...rejoues],'tous']])for(const f of[enR,prix]){
+    const v=(resu,s)=>l.filter(t=>t.resu===resu).map(f).filter(x=>x!==null).map(x=>Math.max(0,x*s)),g=v('gagne',1),p=v('perdu',-1);
+    if(g.length>4&&p.length>4&&m(p)>0)return{v:Math.max(1,Math.min(99,m(p)/(m(p)+m(g))*100)),de,r:f===enR}
   }
   return{v:rules.win,de:'regle'};
 }
 function verdict(m,cand){
-  const total=cand.length,tous=stats(cand),se=seuilRentable(cand),seuil=Math.round(se.v),k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t)),ctx=`${$('vActif').value} ${$('vUt').value} à ${$('vSens').value==='achat'?'l’achat':'la vente'}`,[bas,haut]=s.n?fourchette(s.g,s.n):[0,100];let c='',h,p;
+  const total=cand.length,tous=stats(cand),se=seuilRentable(cand),seuil=Math.round(se.v+1e-6),k=m.filter(x=>x.s>=rules.sim),s=stats(k.map(x=>x.t)),ctx=`${$('vActif').value} ${$('vUt').value} à ${$('vSens').value==='achat'?'l’achat':'la vente'}`,[bas,haut]=s.n?fourchette(s.g,s.n):[0,100];let c='',h,p;
+  
+  // Total après frais, en fois le risque quand tous les trades semblables le permettent
+  const lr=k.filter(x=>x.t.resu!=='neutre').map(x=>enR(x.t)),totR=lr.length&&lr.every(x=>x!==null)?lr.reduce((x,y)=>x+y,0):null;
   if(s.n<rules.n){h='Pas assez d’historique';p=s.n?`Il faut au moins ${rules.n} trades semblables clôturés pour décider. Aucune décision ne peut s’appuyer sur ces données.`:total?`Aucun trade semblable parmi vos ${total} trade${total>1?'s':''} ${ctx}.`:`Aucun trade ${ctx} clôturé à comparer.`}
-  else if(bas>se.v&&(!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p='L’écart est assez net pour ne pas être un simple hasard. Entrée possible si votre plan est respecté, avec votre stop et votre risque.'}
+  else if(bas>se.v&&(totR!==null?totR>0:!s.nv||s.sum>0)){c='ok';h='Conforme à vos règles';p='L’écart est assez net pour ne pas être un simple hasard. Entrée possible si votre plan est respecté, avec votre stop et votre risque.'}
   else if(haut<se.v){c='no';h='À éviter selon vos règles';p=`Même avec la marge d’erreur, le taux de réussite reste sous les ${seuil} % nécessaires.`}
   else{h='Pas concluant';p=bas>se.v?'Le taux est bon, mais ces trades ne vous ont pas rapporté au total.':'Ces trades ne permettent pas de trancher : le résultat peut venir du hasard. Appuyez-vous sur votre plan, pas sur cet avis.'}
   const rj=k.filter(x=>x.t.rejeu&&x.t.resu!=='neutre').length;avis={titre:h,n:s.n,taux:s.rate};
   const ligne=(l,v)=>`<div><dt>${l}</dt><dd>${v}</dd></div>`;
-  const chif=s.n?`<dl class="chif">${ligne('Trades semblables',`${s.n}${rj?`, dont ${rj} du Rejeu`:''}`)}${ligne('Réussis',`${s.g} sur ${s.n}, soit ${s.rate} %`)}${ligne('Taux nécessaire',seuil+' %')}${ligne('Vrai taux probable',`${Math.round(bas)} à ${Math.round(haut)} %`)}${s.nv?ligne('Résultat cumulé',esc(money(s.sum))):''}${tous.n>s.n?ligne(`Tous vos trades ${esc(ctx)}`,`${tous.rate} % sur ${tous.n}`):''}</dl>`:'';
-  const origine=!s.n?'':se.de==='regle'?'Le taux nécessaire est votre réglage. ':`Le taux nécessaire vient de vos gains et pertes moyens${se.de==='tous'?', tous trades confondus':''}. `;
+  const chif=s.n?`<dl class="chif">${ligne('Trades semblables',`${s.n}${rj?`, dont ${rj} du Rejeu`:''}`)}${ligne('Réussis',`${s.g} sur ${s.n}, soit ${s.rate} %`)}${ligne('Taux nécessaire',seuil+' %')}${ligne('Vrai taux probable',`${Math.round(bas)} à ${Math.round(haut)} %`)}${totR!==null?ligne('Résultat cumulé',(totR>0?'+':totR<0?'−':'')+Math.abs(totR).toLocaleString('fr-FR',{maximumFractionDigits:1})+' fois le risque'):s.nv?ligne('Résultat cumulé',esc(money(s.sum))):''}${tous.n>s.n?ligne(`Tous vos trades ${esc(ctx)}`,`${tous.rate} % sur ${tous.n}`):''}</dl>`:'';
+  const origine=!s.n?'':se.de==='regle'?'Le taux nécessaire est votre réglage. ':`Le taux nécessaire vient de vos gains et pertes moyens${se.de==='tous'?', tous trades confondus':''}${se.r?', en fois le risque':''}${rj&&fraisR()?`, avec ${(rules.frais??5).toLocaleString('fr-FR')} % de frais sur ceux du Rejeu`:''}. `;
   $('res').innerHTML=`<div id="verdict" class="${c}"><b>${h}</b><p>${esc(p)}</p>${chif}</div><p class="mute" style="margin-top:10px">${origine}Un résultat passé ne garantit pas le suivant. La décision vous revient.</p>`;
   $('res').hidden=false;
 }
@@ -578,15 +584,16 @@ function voirRejeu(){
   const complet=!!r?.devises?.some(d=>d[1]),D=(complet?r.devises.filter(d=>d[1]):Object.entries(g).map(([n,l])=>[n,l.length,...compter(l)])).sort((a,b)=>b[1]-a[1]),T=D.reduce((t,d)=>['Total',t[1]+d[1],t[2]+d[2],t[3]+d[3]],['Total',0,0,0]);
   const R=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toLocaleString('fr-FR',{maximumFractionDigits:1}),rang=([n,k,q,x],b)=>`<tr><td>${b?`<b>${n}</b>`:esc(n)}</td><td>${k.toLocaleString('fr-FR')}</td><td>${Math.round(q/k*100)} %</td><td>${R(x)}</td></tr>`,tete=n=>`<table><thead><tr><th scope="col">${n}</th><th scope="col">Trades</th><th scope="col">Réussis</th><th scope="col">Résultat, en fois le risque</th></tr></thead><tbody>`;
   const repos=!en||r.attend;$('rj-suite').hidden=en||!r||!rejoues.length||r.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length&&!(!r.mes&&mt.etat?.mes);$('rj-suite').textContent=r?.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length?'Ajouter les mesures des critères':'Envoyer les photos restantes';$('rj-suite').disabled=!ok||!mt.etat?.long||effaceRejeu;
-  let h='';if(rejoues.length&&T[1]){const[bas,haut]=fourchette(T[2],T[1]),v=seuilRentable(rejoues).v,q=Math.round(v);
+  let h='';if(rejoues.length&&T[1]){const[bas,haut]=fourchette(T[2],T[1]),v=seuilRentable(rejoues).v,q=Math.round(v+1e-6);
     h=`${tete('Devise')}${D.map(d=>rang(d)).join('')}${rang(T,true)}</tbody></table><p style="margin-top:10px"><b>${T[1]<20?'Trop peu de trades pour conclure.':bas>v?'Résultat encourageant.':haut<v?'Le plan perd de l’argent sur cette période.':'Pas encore concluant.'}</b> Taux nécessaire : environ ${q} %. Vrai taux probable : entre ${Math.round(bas)} et ${Math.round(haut)} %.</p>`;
+    if(fraisR())h+=`<p><b>Après frais : ${R(T[3]-T[1]*fraisR())} fois le risque.</b> Frais estimés à ${(rules.frais??5).toLocaleString('fr-FR')} % du risque par trade, pour le swap et le glissement.</p>`;
     if(complet&&r.pire?.[0])h+=`<p class="mute">Pire moment : ${r.pire[0]} perte${r.pire[0]>1?'s':''} de suite, et une baisse de ${r.pire[1].toLocaleString('fr-FR',{maximumFractionDigits:1})} fois le risque.</p>`;
     if(complet&&repos&&T[1]>rejoues.length)h+=`<p class="mute">Ces résultats comptent les ${T[1].toLocaleString('fr-FR')} trades. ${rejoues.length} sont déjà dans le journal avec leur photo.</p>`;
     if(r?.unite)h+=`<p class="mute">Chaque trade risque la même somme, environ ${esc(money(r.unite).replace(/^\+/,''))} : c’est votre risque choisi dans MT5. Le lot change selon la distance du stop.</p>`;
     const debut=new Date(r?.cree);debut.setMonth(debut.getMonth()-(r?.mois||0));const courts=complet?r.devises.filter(d=>d[4]*1000>debut.getTime()+60*864e5):[];
     if(courts.length)h+=`<p class="mute">Votre courtier n’a pas toute la période : ${courts.map(d=>`${esc(d[0])} depuis ${new Date(d[4]*1000).toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}`).join(', ')}.</p>`;
     if(complet&&r.annees?.length>1&&repos)h+=tete('Année')+[...r.annees].reverse().map(d=>rang([String(d[0]),...d.slice(1)])).join('')+'</tbody></table>'}
-  if(rejoues.length&&r?.objectifs?.length===3&&r.objectifs[0][0]&&repos)h+=`<table><thead><tr><th scope="col">Mêmes signaux, autre objectif</th><th scope="col">Réussis</th><th scope="col">Résultat, en fois le risque</th></tr></thead><tbody>${r.objectifs.map(([n,g,x],i)=>`<tr><td>1 / ${['1','1,5','2'][i]}</td><td>${g} sur ${n}${n?`, ${Math.round(g/n*100)} %`:''}</td><td>${(x>0?'+':x<0?'−':'')+Math.abs(x).toLocaleString('fr-FR',{maximumFractionDigits:1})}</td></tr>`).join('')}</tbody></table>`;
+  if(rejoues.length&&r?.objectifs?.length===3&&r.objectifs[0][0]&&repos)h+=`<table><thead><tr><th scope="col">Mêmes signaux, autre objectif</th><th scope="col">Réussis</th><th scope="col">Résultat${fraisR()?' après frais':''}, en fois le risque</th></tr></thead><tbody>${r.objectifs.map(([n,g,y],i)=>[n,g,y-n*fraisR(),i]).map(([n,g,x,i])=>`<tr><td>1 / ${['1','1,5','2'][i]}</td><td>${g} sur ${n}${n?`, ${Math.round(g/n*100)} %`:''}</td><td>${(x>0?'+':x<0?'−':'')+Math.abs(x).toLocaleString('fr-FR',{maximumFractionDigits:1})}</td></tr>`).join('')}</tbody></table>`;
   if(r?.filtres?.length===9&&r.filtres[0]&&repos)h+=`<details style="margin-top:10px"><summary>Combien de signaux chaque règle garde</summary><table><tbody>${ETAPES.map((e,i)=>`<tr><td>${e}</td><td>${r.filtres[i].toLocaleString('fr-FR')}</td></tr>`).join('')}</tbody></table></details>`;
   if($('rj-res').dataset.h!==h){$('rj-res').dataset.h=h;$('rj-res').innerHTML=h}
 }
@@ -738,7 +745,7 @@ $('fCap').onsubmit=async e=>{
   const r={...rules,capital:s?n:null};$('bCap').disabled=true;
   try{await B.enregistrerRegles(r);rules=r;$('capital').blur();showRules();draw()}catch{dit('Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
-function showRules(){voirPoints();$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-auto').checked=rules.auto!==false;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
+function showRules(){voirPoints();$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-frais').value=String(rules.frais??5).replace('.',',');$('r-auto').checked=rules.auto!==false;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
 function showDiscipline(){const f=n=>typeof n==='number'?String(n).replace('.',','):'';$('d-jour').value=f(rules.perteJour);$('d-sem').value=f(rules.perteSemaine);$('d-cond').value=mesConds().join('\n');$('d-err').value=mesErreurs().join('\n')}
 $('d-form').onsubmit=async e=>{
   e.preventDefault();const lire=(i,n,m)=>[...new Set($(i).value.split('\n').map(x=>x.trim().slice(0,m).trim()).filter(Boolean))].slice(0,n),lim={},dit=x=>{$('d-msg').textContent=x};
@@ -747,8 +754,8 @@ $('d-form').onsubmit=async e=>{
   try{await B.enregistrerRegles(r);rules=r;showDiscipline();voirListes();draw();dit('Enregistré.')}catch{dit('Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
 $('bRules').onclick=async()=>{
-  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={...rules,sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),auto:$('r-auto').checked,dev:$('r-dev').value.trim()||'$',capital:rules.capital??null};
-  try{await B.enregistrerRegles(r);rules=r;showRules();draw();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
+  const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={...rules,sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),frais:Math.max(0,Math.min(50,Math.round((num($('r-frais').value)??5)*10)/10)),auto:$('r-auto').checked,dev:$('r-dev').value.trim()||'$',capital:rules.capital??null};
+  try{await B.enregistrerRegles(r);rules=r;showRules();draw();voirRejeu();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
 };
 // Points des dix critères et optimisation sur les trades passés
 const IAP=[['Tendance',25,10],['Dernières bougies',25,10],['Bandes serrées ou larges',20,10],['Position du prix',15,5],['RSI',15,5]];let optim=null;

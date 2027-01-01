@@ -56,7 +56,7 @@ Tout se règle dans l'application, onglet **Réglages** :
 
 **Critères** : `public/criteres.js`. Avec MT5 ouvert et en M30, la ressemblance vaut 40 points pour les photos et 60 pour cinq mesures (pente H4, taille de la cassure, heure, stop, espace libre). Réglages teste ces points sur les trades passés : choix sur les 70 % les plus anciens, contrôle sur le reste (`node tests/criteres.mjs`).
 
-**Décision** : la similitude est calculée à partir de cinq critères notés par l'IA sur les 16 photos les plus proches. L'avis n'est « Conforme » ou « À éviter » que si le taux de réussite dépasse nettement le seuil, marge d'erreur comprise ; sinon il est « Pas concluant ». Le seuil est le taux à dépasser pour gagner, d'après vos gains et pertes moyens. `node tests/decision.mjs` mesure les erreurs de cette règle.
+**Décision** : la similitude est calculée à partir de cinq critères notés par l'IA sur les 16 photos les plus proches. L'avis n'est « Conforme » ou « À éviter » que si le taux de réussite dépasse nettement le seuil, marge d'erreur comprise ; sinon il est « Pas concluant ». Le seuil est le taux à dépasser pour gagner, d'après vos gains et pertes moyens en fois le risque (en argent si le risque est inconnu), avec 5 % de frais estimés sur les trades du Rejeu. `node tests/decision.mjs` mesure les erreurs de cette règle.
 
 Vous pouvez y changer aussi la limite d'appels par jour et vos règles de décision. Avec l'offre gratuite de Gemini, Google peut utiliser vos images pour améliorer ses produits : masquez vos informations personnelles.
 

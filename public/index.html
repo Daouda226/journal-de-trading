@@ -221,8 +221,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <section class="row" style="padding-block:0"><button class="main" id="ia-save" disabled>Enregistrer</button><button id="ia-test" disabled>Tester la clé</button><button id="ia-suppr" hidden>Supprimer la clé</button></section>
 <p class="mute" id="ia-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Vos règles de décision</h3><p class="mute">L’application applique ces seuils à vos propres trades semblables. Elle ne prédit pas le marché.</p>
-<div><label>Similitude minimale (%)<input id="r-sim" type="number" min="30" max="95"></label><label>Trades semblables requis<input id="r-n" type="number" min="1" max="100"></label><label>Taux de réussite requis (%)<input id="r-win" type="number" min="1" max="100"></label><label>Monnaie du compte<input id="r-dev" maxlength="6"></label></div>
-<label class="demo"><input type="checkbox" id="r-auto">Calculer le taux requis d’après mes gains et mes pertes</label><p class="mute" style="margin-bottom:12px">Il faut au moins 5 trades gagnants et 5 perdants avec leur montant. Sinon, le taux ci-dessus s’applique.</p>
+<div><label>Similitude minimale (%)<input id="r-sim" type="number" min="30" max="95"></label><label>Trades semblables requis<input id="r-n" type="number" min="1" max="100"></label><label>Taux de réussite requis (%)<input id="r-win" type="number" min="1" max="100"></label><label>Frais du Rejeu (% du risque)<input id="r-frais" inputmode="decimal" maxlength="5"></label><label>Monnaie du compte<input id="r-dev" maxlength="6"></label></div>
+<label class="demo"><input type="checkbox" id="r-auto">Calculer le taux requis d’après mes gains et mes pertes</label><p class="mute" style="margin-bottom:12px">Il faut au moins 5 trades gagnants et 5 perdants avec leur montant. Sinon, le taux ci-dessus s’applique. Les frais du Rejeu couvrent le swap et le glissement : vos vrais trades MT5 les contiennent déjà.</p>
 <button id="bRules" disabled>Enregistrer les règles</button> <span class="mute" id="rMsg" role="status"></span></div>
 <div class="rules" id="k-bloc"><h3>Critères de ressemblance</h3><p class="mute">Points donnés à chaque critère pour dire si deux trades se ressemblent, sur 100. Un trade dont la tendance ou la dernière bougie est opposée est toujours écarté.</p><div id="k-tab"></div><section class="row" style="padding-block:0;margin-top:14px"><button class="main" id="k-ok">Tester sur mes trades passés</button><button id="k-oui" hidden>Utiliser ces points</button><button id="k-non" hidden>Revenir aux points de départ</button></section><p class="mute" id="k-msg" role="status" style="margin-top:8px"></p><div id="k-res"></div></div>
 <div class="rules"><h3>Discipline</h3><p class="mute">Laissez vide ce que vous n’utilisez pas.</p>
@@ -271,8 +271,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=49"></script>
-<script src="fichiers.js?v=49"></script>
-<script src="criteres.js?v=49"></script>
-<script src="app.js?v=49"></script>
+<script src="backend.js?v=50"></script>
+<script src="fichiers.js?v=50"></script>
+<script src="criteres.js?v=50"></script>
+<script src="app.js?v=50"></script>
 </body></html>

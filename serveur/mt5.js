@@ -179,7 +179,9 @@ export async function echanger(req, B, fond) {
 async function inscrire(B, compte, r, etat, courtier) {
   const o = await B.prepare("select id, doc from ordres where id = ? and compte = ? and statut = 'envoye'").bind(texte(r.id, 40), compte).first(), j = o && JSON.parse(o.doc).journal; if (!j) return;
   const { tz, ...doc } = j, ticket = /^[1-9]\d{0,19}$/.test(r.ticket || '') ? r.ticket : null;
-  doc.mt5 = { demo: !etat.reel, ticket, tz, monnaie: etat.monnaie, lots: nombre(r.lots), prix: nombre(r.prix), stop: nombre(r.stop), objectif: nombre(r.objectif) };
+  doc.mt5 = { demo: !etat.reel, ticket, tz, monnaie: etat.monnaie, lots: nombre(r.lots), prix: nombre(r.prix), stop: nombre(r.stop), objectif: nombre(r.objectif),
+    // Somme risquée au moment de l'ordre : sert à comparer des trades de tailles différentes
+    risque: etat.solde > 0 && etat.risque > 0 ? Math.round(etat.solde * Math.min(etat.risque, 2)) / 100 : null };
   await B.batch([
     B.prepare('insert into journal (compte, id, date, doc) values (?, ?, ?, ?) on conflict (compte, id) do nothing').bind(compte, o.id, doc.date, JSON.stringify(doc)),
     ...(ticket ? [B.prepare('insert into suivis (compte, courtier, ticket, trade) values (?, ?, ?, ?) on conflict do nothing').bind(compte, courtier, ticket, o.id)] : []),
