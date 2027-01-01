@@ -6,10 +6,13 @@ const liste = items => ({ type: 'array', items })
 
 // La similitude est calculée ici à partir de cinq critères notés de 0 à 4, plus stables qu'une note globale
 const CRITERES = { tendance: 25, volatilite: 20, declencheur: 25, position: 15, oscillateur: 15 }
-function noter(c) {
+// Avec les mesures de MT5, les points que votre plan impose déjà comptent moins (40 points sur 100, voir public/criteres.js)
+const AVEC_MT5 = { tendance: 10, volatilite: 10, declencheur: 10, position: 5, oscillateur: 5 }
+function noter(c, criteres = CRITERES) {
+  if (c.tendance === 0 || c.declencheur === 0) return 0 // sens opposé : écarté, quel que soit le reste
   let somme = 0, poids = 0
-  for (const [k, p] of Object.entries(CRITERES)) if (Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 4) { somme += p * c[k] / 4; poids += p }
-  return poids >= 60 ? Math.round(somme / poids * 100) : 0 // trop peu de critères lisibles : pas de ressemblance établie
+  for (const [k, p] of Object.entries(criteres)) if (Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 4) { somme += p * c[k] / 4; poids += p }
+  return poids >= .6 * Object.values(criteres).reduce((a, b) => a + b) ? Math.round(somme / poids * 100) : 0 // trop peu de critères lisibles : pas de ressemblance établie
 }
 
 function preparer(mode, n, candidats) {
@@ -130,5 +133,5 @@ export async function analyser(ia, mode, images, candidats, autorise, Erreur) {
   if (!p) throw new Erreur('requete');
   if (!await autorise()) throw new Erreur('limite', 429);
   const { t, secours } = await IA[ia.fournisseur].demander(ia, p, images, Erreur);
-  try { const o = JSON.parse(t); if (mode === 'verifier' && Array.isArray(o.comparaisons)) o.comparaisons = o.comparaisons.filter(c => c && typeof c === 'object').map(c => ({ n: c.n, score: noter(c), commun: c.commun, difference: c.difference })); return secours ? { ...o, secours } : o } catch { console.error('Réponse illisible'); throw new Erreur('inconnu', 502) }
+  try { const o = JSON.parse(t); if (mode === 'verifier' && Array.isArray(o.comparaisons)) o.comparaisons = o.comparaisons.filter(c => c && typeof c === 'object').map(c => ({ n: c.n, score: noter(c), scoreMt5: noter(c, AVEC_MT5), commun: c.commun, difference: c.difference })); return secours ? { ...o, secours } : o } catch { console.error('Réponse illisible'); throw new Erreur('inconnu', 502) }
 }

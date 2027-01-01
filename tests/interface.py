@@ -18,7 +18,7 @@ etat = lambda q='': json.load(urllib.request.build_opener(urllib.request.ProxyHa
 erreurs = []
 import re
 PUB = ICI.parent / 'public'; V = re.search(r'journal-v(\d+)', (PUB / 'sw.js').read_text()).group(1)
-assert re.findall(r'\?v=(\d+)', (PUB / 'index.html').read_text() + (PUB / 'sw.js').read_text()) == [V] * 6, 'numéros de version différents : un navigateur pourrait garder un ancien fichier'
+assert re.findall(r'\?v=(\d+)', (PUB / 'index.html').read_text() + (PUB / 'sw.js').read_text()) == [V] * 8, 'numéros de version différents : un navigateur pourrait garder un ancien fichier'
 def attendre(g, js): # la politique de sécurité de la page interdit wait_for_function
     for _ in range(250):
         if g.evaluate(js): return

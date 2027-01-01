@@ -72,10 +72,13 @@ let confirme=false;
 const deconfirmer=()=>{if(!confirme)return;confirme=false;$('bSave').textContent=edit?'Enregistrer les changements':'Enregistrer le trade';$('fMsg').textContent=''};
 for(const e of['input','change'])$('p-trade').addEventListener(e,deconfirmer);
 // Dans Mes trades, l'avis préparé ne vaut plus si la photo, la devise, le sens ou l'unité changent
-function oublier(photoAussi){deconfirmer();if(prep){prep.avis=null;if(photoAussi)prep.sig='';voirPrep()}}
+function oublier(photoAussi){deconfirmer();if(prep){prep.avis=prep.mes=null;if(photoAussi)prep.sig='';voirPrep()}}
 function voirPrep(){
   const c=prep?.conditions;$('prepT').hidden=!prep;if(prep)$('prepT').textContent=`Préparé dans Trader.${c?` Conditions cochées : ${c.n-c.manque.length} sur ${c.n}.`:''}${prep.avis?` Avis : ${prep.avis.titre}.`:''}`;
 }
+// Mesures de MT5 sur la dernière bougie M30 clôturée, pour la devise et le sens choisis
+function critMt5(){const s=$('vUt').value==='M30'&&mt?.connecte&&enLigne&&Date.now()-mtLe<9e4&&mt.etat?.symboles.find(s=>s.n===$('vActif').value);return s&&($('vSens').value==='achat'?s.ca:s.cv)||null}
+const points=()=>rules.poids||Criteres.DEPART,echelleMes=()=>{const e=Criteres.echelle([...closed(),...rejoues].filter(t=>t.mes&&t.ut==='M30').map(t=>t.mes));return e.n>=Criteres.MIN_REF?e:null};
 function resetCmp(){run++;ctl?.abort();sig='';avis=null;$('res').hidden=true;$('res').innerHTML=''}
 async function take(file){
   if(!file)return;
@@ -146,7 +149,7 @@ for(const i of['vSens','vActif','vUt'])$(i).addEventListener('change',()=>{
 // Reprend tout dans Mes trades pour l'enregistrement
 $('vGo').onclick=()=>{
   if((photo||edit||$('com').value.trim())&&!deuxFois($('vGo'),'Remplacer la saisie en cours'))return;
-  clearForm();const f=coches('conds'),c=mesConds();prep={sig:vPhoto?sig:'',avis,conditions:c.length?{n:c.length,manque:c.filter(x=>!f.includes(x))}:null};
+  clearForm();const f=coches('conds'),c=mesConds();prep={sig:vPhoto?sig:'',avis,mes:critMt5(),conditions:c.length?{n:c.length,manque:c.filter(x=>!f.includes(x))}:null};
   if(vPhoto){photo=vPhoto;if(prevUrl)URL.revokeObjectURL(prevUrl);prevUrl=URL.createObjectURL(photo.grande);showPhoto(prevUrl)}
   poser('actif',$('vActif').value);$('sens').value=$('vSens').value;$('ut').value=$('vUt').value;$('fMsg').textContent='';voirPrep();viderTrader();tab('trade');brouillon();gate();scrollTo(0,0);
 };
@@ -199,7 +202,8 @@ $('bCmp').onclick=async()=>{
   gate();$('bStop').hidden=false;const st=t=>{if(me===run)$('cmpT').textContent=t};
   try{
     st('Lecture du graphique…');
-    const img=vPhoto.petite; // l'IA reçoit la petite copie, plus rapide
+    if(mt?.lie)await chargerMt();
+    const img=vPhoto.petite,mes=critMt5(),ech=mes&&echelleMes(); // l'IA reçoit la petite copie, plus rapide
     await describeMissing(c.signal);
     const cand=[...closed(),...rejoues].sort((x,y)=>String(y.date).localeCompare(x.date)).filter(t=>t.sig&&t.sens===sens&&t.actif===act&&t.ut===ut&&t.id!==edit).slice(0,150);
     st(`Recherche parmi ${cand.length} trade${cand.length>1?'s':''} ${act} ${ut} à ${sens==='achat'?'l’achat':'la vente'}…`);
@@ -207,7 +211,10 @@ $('bCmp').onclick=async()=>{
     if(me!==run)return;
     if(!r||r.lisible===false)throw{code:'illisible'};
     sig=String(r.description||'').slice(0,700);
-    const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i)).map(x=>({t:cand[x.i],s:Math.max(0,Math.min(100,Math.round(+x.score)))})).sort((a,b)=>b.s-a.s);
+    const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i))
+      .map(x=>({t:cand[x.i],ia:Math.max(0,Math.min(100,Math.round(+x.score))),m:ech&&cand[x.i].mes?Criteres.noter(ech,mes,cand[x.i].mes,points()):null}));
+    // Note finale : photos 40 points et mesures de MT5 60 points ; sans mesures, les photos seules
+    const finir=()=>{for(const x of m)x.s=x.non?0:Math.round(x.m===null?x.ia:(x.ia*(100-Criteres.PART)+x.m*Criteres.PART)/100);m.sort((a,b)=>b.s-a.s)};finir();
     // Deuxième regard, image contre image, sur les plus proches
     // 16 photos au plus, par lots, deux lots à la fois
     const top=m.filter(x=>x.t.photo).slice(0,16),lots=[];for(let d=0;d<top.length;d+=imgMax-1)lots.push(top.slice(d,d+imgMax-1));
@@ -216,14 +223,19 @@ $('bCmp').onclick=async()=>{
       const rep=await Promise.allSettled(deux.map(lot=>B.analyse('verifier',[img,...lot.map(x=>x.t.photo)],[],c.signal))),rates=rep.filter(x=>x.status==='rejected');
       for(const x of rates)if(x.reason?.code==='arret')throw x.reason;
       if(!d&&rates.length===rep.length)throw rates[0].reason; // un lot vérifié suffit pour un avis
-      rep.forEach((x,n)=>{const v=x.value?.comparaisons;if(Array.isArray(v))for(const y of v){const z=deux[n][y?.n-1];if(z&&Number.isFinite(+y.score))z.s=Math.max(0,Math.min(100,Math.round(+y.score)))}});
+      rep.forEach((x,n)=>{const v=x.value?.comparaisons;if(Array.isArray(v))for(const y of v){const z=deux[n][y?.n-1];const n2=z&&z.m!==null&&Number.isFinite(+y.scoreMt5)?+y.scoreMt5:+y?.score;if(z&&Number.isFinite(n2)){z.ia=Math.max(0,Math.min(100,Math.round(n2)));z.non=!n2}}});
       if(rates.length)break;
     }
     if(me!==run)return;
-    verdict(m.sort((a,b)=>b.s-a.s),cand);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
+    finir();verdict(m,cand);$('res').insertAdjacentHTML('beforeend',`<p class="mute" id="mesT">${esc(direMesures(mes,m.some(x=>x.m!==null)))}</p>`);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
   }catch(e){if(me===run)st(e?.code==='illisible'?'L’IA ne reconnaît pas de graphique lisible. Reprenez la photo de face, sans reflet.':ERR[e?.code]||'La comparaison a échoué. Réessayez.')}
   finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
 };
+const N1=(x,d=1)=>x.toLocaleString('fr-FR',{maximumFractionDigits:d});
+function direMesures(m,servi){
+  if(!m)return'Ressemblance jugée sur les photos seules. Avec MT5 ouvert et un graphique M30, le journal compare aussi cinq mesures exactes.';
+  const[f,t,,s,e]=m;return`MT5, dernière bougie M30 clôturée : pente H4 de ${N1(f)} ATR, bougie de ${N1(t)} ATR, stop à ${N1(s)} ATR, ${e===null?'espace libre inconnu':e>=9?'chemin libre devant le prix':e<1?`un niveau H4 se trouve avant l’objectif (espace ${N1(e)})`:`niveau H4 le plus proche à ${N1(e)} fois l’objectif`}.${servi?' Ces mesures comptent pour 60 points sur 100.':' Vos anciens trades n’ont pas encore ces mesures : seules les photos ont compté. Dans Réglages, ajoutez-les au Rejeu.'}`;
+}
 // Vrai taux de réussite possible pour g réussis sur n (intervalle de Wilson, 5 % de risque de chaque côté)
 function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
 // Taux à dépasser pour gagner de l'argent, d'après la taille moyenne des gains et des pertes
@@ -272,7 +284,7 @@ $('f').onsubmit=async e=>{
   confirme=false;saving=true;gate();msg.textContent='Enregistrement…';
   const id=photo?null:photoId,same=vieux&&!photo&&vieux.photo===id,ouvert=v.resu==='ouvert';
   const anciens=Object.fromEntries(['strat','entree','sl','tp'].filter(k=>vieux?.[k]!=null).map(k=>[k,vieux[k]])); // champs retirés, gardés s'ils existent
-  const doc={...anciens,...v,photo:id||null,photo2:ouvert||photo2?null:photo2Id,erreurs:ouvert?[]:coches('errs'),conditions:edit?vieux?.conditions||null:prep?.conditions||null,sig:prep?.sig||(same?vieux.sig||'':''),avis:prep?.avis||(same?vieux.avis||null:null)};
+  const doc={...anciens,...v,photo:id||null,photo2:ouvert||photo2?null:photo2Id,erreurs:ouvert?[]:coches('errs'),conditions:edit?vieux?.conditions||null:prep?.conditions||null,sig:prep?.sig||(same?vieux.sig||'':''),avis:prep?.avis||(same?vieux.avis||null:null),mes:prep?.mes||(same?vieux.mes:null)||undefined};
   const a={id:edit||crypto.randomUUID(),compte:uid,cree:Date.now(),doc,photo,photo2:ouvert?null:photo2},neuf=!edit;
   // Sans réponse du serveur, un nouveau trade reste sur l'appareil et partira plus tard
   const garder=async()=>{await Attente.mettre(a);navigator.storage?.persist?.().catch(()=>{});clearForm();await lireAttente();draw();msg.textContent='Trade gardé sur cet appareil. Il partira au retour d’Internet.'};
@@ -565,7 +577,7 @@ function voirRejeu(){
   const compter=l=>[l.filter(t=>t.resu==='gagne').length,l.reduce((n,t)=>n+t.rejeu.r,0)],g={};for(const t of rejoues)(g[t.actif]||=[]).push(t);
   const complet=!!r?.devises?.some(d=>d[1]),D=(complet?r.devises.filter(d=>d[1]):Object.entries(g).map(([n,l])=>[n,l.length,...compter(l)])).sort((a,b)=>b[1]-a[1]),T=D.reduce((t,d)=>['Total',t[1]+d[1],t[2]+d[2],t[3]+d[3]],['Total',0,0,0]);
   const R=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toLocaleString('fr-FR',{maximumFractionDigits:1}),rang=([n,k,q,x],b)=>`<tr><td>${b?`<b>${n}</b>`:esc(n)}</td><td>${k.toLocaleString('fr-FR')}</td><td>${Math.round(q/k*100)} %</td><td>${R(x)}</td></tr>`,tete=n=>`<table><thead><tr><th scope="col">${n}</th><th scope="col">Trades</th><th scope="col">Réussis</th><th scope="col">Résultat, en fois le risque</th></tr></thead><tbody>`;
-  const repos=!en||r.attend;$('rj-suite').hidden=en||!r||!rejoues.length||r.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length;$('rj-suite').disabled=!ok||!mt.etat?.long||effaceRejeu;
+  const repos=!en||r.attend;$('rj-suite').hidden=en||!r||!rejoues.length||r.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length&&!(!r.mes&&mt.etat?.mes);$('rj-suite').textContent=r?.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length?'Ajouter les mesures des critères':'Envoyer les photos restantes';$('rj-suite').disabled=!ok||!mt.etat?.long||effaceRejeu;
   let h='';if(rejoues.length&&T[1]){const[bas,haut]=fourchette(T[2],T[1]),v=seuilRentable(rejoues).v,q=Math.round(v);
     h=`${tete('Devise')}${D.map(d=>rang(d)).join('')}${rang(T,true)}</tbody></table><p style="margin-top:10px"><b>${T[1]<20?'Trop peu de trades pour conclure.':bas>v?'Résultat encourageant.':haut<v?'Le plan perd de l’argent sur cette période.':'Pas encore concluant.'}</b> Taux nécessaire : environ ${q} %. Vrai taux probable : entre ${Math.round(bas)} et ${Math.round(haut)} %.</p>`;
     if(complet&&r.pire?.[0])h+=`<p class="mute">Pire moment : ${r.pire[0]} perte${r.pire[0]>1?'s':''} de suite, et une baisse de ${r.pire[1].toLocaleString('fr-FR',{maximumFractionDigits:1})} fois le risque.</p>`;
@@ -597,7 +609,7 @@ $('mtO').onclick=async e=>{
   const b=e.target.closest('[data-sens]'),s=mt?.etat?.symboles.find(x=>x.s===mtSym),stop=num($('mtP').value);if(!b||b.disabled||mtEnvoi||!s||restent())return;
   // La confirmation ne vaut que pour ce marché, ce sens et ce stop
   const cle=[mtSym,b.dataset.sens,stop].join();if(b.dataset.cle!==cle){b.dataset.cle=cle;const t=b.dataset.sens==='achat'?'Acheter':'Vendre';b.textContent=`Confirmer : ${t.toLowerCase()} ${s.n}`;mtDit='';$('mtM').className='';$('mtM').textContent=mtDit;setTimeout(()=>{if(b.dataset.cle===cle){delete b.dataset.cle;b.textContent=t}},8000);return}
-  delete b.dataset.cle;b.textContent=b.dataset.sens==='achat'?'Acheter':'Vendre';const c=mesConds(),journal={ut:$('vUt').value,date:now(),tz:-new Date().getTimezoneOffset(),sig:vPhoto?sig:'',avis,conditions:c.length?{n:c.length,manque:[]}:null};mtPhoto=vPhoto;mtEnvoi=true;mtId=crypto.randomUUID();mtDit='Envoi de l’ordre…';$('mtM').className='';const id=mtId;voirMt();
+  delete b.dataset.cle;b.textContent=b.dataset.sens==='achat'?'Acheter':'Vendre';const c=mesConds(),journal={ut:$('vUt').value,date:now(),tz:-new Date().getTimezoneOffset(),sig:vPhoto?sig:'',avis,mes:b.dataset.sens===$('vSens').value&&s.n===$('vActif').value?critMt5():null,conditions:c.length?{n:c.length,manque:[]}:null};mtPhoto=vPhoto;mtEnvoi=true;mtId=crypto.randomUUID();mtDit='Envoi de l’ordre…';$('mtM').className='';const id=mtId;voirMt();
   try{mt=await B.ordreMt5({id,symbole:mtSym,sens:b.dataset.sens,stop,journal},uid);mtLe=Date.now()}
   catch(x){if(x?.code==='reseau')mtDit='Connexion coupée : l’ordre est peut-être parti. Attendez la réponse ou vérifiez dans MT5.';else{mtId='';mtEnvoi=false;mtDit=ERRMT[x?.code]||'L’ordre n’a pas été envoyé. Réessayez.';$('mtM').className='loss'}
     if(mtId)setTimeout(()=>{if(mtId===id){mtId='';mtEnvoi=false;voirMt()}},75000)}
@@ -726,7 +738,7 @@ $('fCap').onsubmit=async e=>{
   const r={...rules,capital:s?n:null};$('bCap').disabled=true;
   try{await B.enregistrerRegles(r);rules=r;$('capital').blur();showRules();draw()}catch{dit('Échec de l’enregistrement. Réessayez.')}finally{gate()}
 };
-function showRules(){$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-auto').checked=rules.auto!==false;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
+function showRules(){voirPoints();$('r-sim').value=rules.sim;$('r-n').value=rules.n;$('r-win').value=rules.win;$('r-auto').checked=rules.auto!==false;$('r-dev').value=rules.dev;if(document.activeElement!==$('capital'))$('capital').value=typeof rules.capital==='number'?String(rules.capital).replace('.',','):''}
 function showDiscipline(){const f=n=>typeof n==='number'?String(n).replace('.',','):'';$('d-jour').value=f(rules.perteJour);$('d-sem').value=f(rules.perteSemaine);$('d-cond').value=mesConds().join('\n');$('d-err').value=mesErreurs().join('\n')}
 $('d-form').onsubmit=async e=>{
   e.preventDefault();const lire=(i,n,m)=>[...new Set($(i).value.split('\n').map(x=>x.trim().slice(0,m).trim()).filter(Boolean))].slice(0,n),lim={},dit=x=>{$('d-msg').textContent=x};
@@ -738,6 +750,22 @@ $('bRules').onclick=async()=>{
   const c=(i,a,b,d)=>{const n=Math.round(num($(i).value)??d);return Math.max(a,Math.min(b,n))},r={...rules,sim:c('r-sim',30,95,60),n:c('r-n',1,100,5),win:c('r-win',1,100,55),auto:$('r-auto').checked,dev:$('r-dev').value.trim()||'$',capital:rules.capital??null};
   try{await B.enregistrerRegles(r);rules=r;showRules();draw();$('rMsg').textContent='Règles enregistrées.'}catch{$('rMsg').textContent='Échec de l’enregistrement. Réessayez.'}
 };
+// Points des dix critères et optimisation sur les trades passés
+const IAP=[['Tendance',25,10],['Dernières bougies',25,10],['Bandes serrées ou larges',20,10],['Position du prix',15,5],['RSI',15,5]];let optim=null;
+function voirPoints(){const p=points(),l=(n,q,a,b)=>`<tr><td>${esc(n)}</td><td>${q}</td><td>${a}</td><td>${b}</td></tr>`;
+  $('k-tab').innerHTML=`<table><thead><tr><th scope="col">Critère</th><th scope="col">Mesuré par</th><th scope="col">MT5 ouvert</th><th scope="col">MT5 fermé</th></tr></thead><tbody>${IAP.map(([n,a,b])=>l(n,'IA',b,a)).join('')}${Criteres.NOMS.map((n,i)=>l(n,'MT5',p[i],'–')).join('')}</tbody></table>`;$('k-non').hidden=!rules.poids}
+const bornesK=(k,[a,b])=>{const f=x=>k===2?`${Math.floor(x)}h${String(Math.floor(x%1*60)).padStart(2,'0')}`:N1(x,2);return[`< ${f(a)}`,`${f(a)} à ${f(b)}`,`> ${f(b)}`]};
+function voirOptim(){
+  const r=optim;$('k-oui').hidden=r?.etat!=='mieux'||r.poids.join()===points().join();if(!r){$('k-res').innerHTML='';return}
+  if(r.etat==='peu'){$('k-res').innerHTML=`<p>Il faut plus de trades avec leurs mesures pour un test sérieux : ${r.n} pour l’instant, environ 300 sont nécessaires, répartis sur toute la période.</p>`;return}
+  const j=new Date(r.coupe).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+  $('k-res').innerHTML=`<p style="margin-top:12px"><b>${r.etat==='mieux'?'Meilleure répartition trouvée.':'Aucune meilleure répartition prouvée.'}</b> ${r.etat==='mieux'?`Choisie sur les trades avant ${j}, elle prévoit aussi mieux les résultats des trades suivants : ${Criteres.NOMS.map((n,k)=>`${esc(n)} ${r.poids[k]}`).join(', ')}.`:`Testée sur les trades depuis ${j}, aucune ne fait nettement mieux que les autres. Gardez les points actuels.`}${r.etat!=='mieux'&&!r.departUtile?' Pour l’instant, rien ne prouve non plus que les mesures de MT5 aident à prévoir vos résultats.':''}</p>
+  <table><thead><tr><th scope="col">Taux de réussite selon la valeur</th><th scope="col">Basse</th><th scope="col">Moyenne</th><th scope="col">Haute</th><th scope="col">Effet confirmé</th></tr></thead><tbody>${r.criteres.map((c,k)=>`<tr><td>${esc(c.nom)}</td>${c.zones.map(([g,n],q)=>`<td>${n?Math.round(g/n*100)+' %':'–'}<br><span class="mute">${esc(bornesK(k,c.bornes)[q])}</span></td>`).join('')}<td>${c.confirme?'<b>Oui</b>':'Non'}</td></tr>`).join('')}</tbody></table><p class="mute" style="margin-top:8px">${r.n.toLocaleString('fr-FR')} trades analysés. « Oui » : l’écart vu avant ${j} s’est retrouvé après. Les critères 1 à 5 ne sont pas testés ici : il faudrait demander à l’IA de comparer toutes les photos entre elles.</p>`}
+$('k-ok').onclick=async()=>{const b=$('k-ok');b.disabled=true;optim=null;voirOptim();
+  try{$('k-msg').textContent='Calcul en cours…';await new Promise(f=>setTimeout(f,30));optim=await Criteres.optimiser([...closed(),...rejoues].filter(t=>t.mes&&t.ut==='M30'&&/^(gagne|perdu)$/.test(t.resu)).map(t=>({groupe:t.actif+t.sens,date:t.date,fin:t.fin||t.date,gagne:t.resu==='gagne',mes:t.mes})),p=>{$('k-msg').textContent=`Calcul en cours… ${Math.min(99,Math.round(p*100))} %`;return new Promise(f=>setTimeout(f))});$('k-msg').textContent=''}
+  catch(e){console.error(e);$('k-msg').textContent='Le calcul a échoué. Réessayez.'}finally{b.disabled=false;voirOptim()}};
+async function garderPoints(p,dit){try{const r={...rules,poids:p};await B.enregistrerRegles(r);rules=r;$('k-msg').textContent=dit}catch{$('k-msg').textContent='Échec de l’enregistrement. Réessayez.'}voirPoints();voirOptim()}
+$('k-oui').onclick=()=>garderPoints(optim.poids,'Nouveaux points enregistrés.');$('k-non').onclick=()=>garderPoints(null,'Points de départ rétablis.');
 // Réglages de l'IA
 const AIDE={gemini:'<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Créer une clé gratuite dans Google AI Studio</a>. Avec l’offre gratuite, Google peut utiliser vos images pour améliorer ses produits : masquez votre nom, votre solde et votre numéro de compte.',claude:'<a href="https://platform.claude.com" target="_blank" rel="noopener">Créer une clé dans la console Claude</a>. Il faut d’abord acheter du crédit par carte.'};
 const choisie=()=>document.querySelector('[name=ia]:checked')?.value||'aucune',modeles={};

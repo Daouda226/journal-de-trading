@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.11"
+#property version   "2.20"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -87,6 +87,7 @@ struct Rejoue
    double            fin;
    double            gain;     // en nombre de fois le risque
    string            mesures;
+   string            criteres; // pente H4, taille, espace libre, stop
    bool              deja;     // photo deja dans le journal
   };
 Rejoue rejoues[];
@@ -637,9 +638,9 @@ string Etat()
       int d=(int)SymbolInfoInteger(noms[i],SYMBOL_DIGITS);
       if(s!="")
          s+=",";
-      s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
+      s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
      }
-   string debut="{\"v\":10,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":11,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -946,6 +947,7 @@ bool Rejouer(int i)
       f[8]++;
       libre=y.sortie;
       y.deja=false;
+      y.criteres=Criteres(i,achat,d30,d4,r[x].high-r[x].low,y.prix,y.stop);
       y.mesures=Mesures(i,achat,d30,d4,r[x].high-r[x].low,MathAbs(r[x].close-r[x].open));
       int k=ArraySize(rejoues);
       ArrayResize(rejoues,k+1,200);
@@ -1014,6 +1016,49 @@ string Mesures(int i,bool achat,int d30,int d4,double taille,double corps)
   }
 
 // Les plus recents d'abord, REJEU_MAX au plus
+// Place devant le prix, en fois l'objectif : sommets (achat) ou creux (vente) H4 des 30 derniers jours, plus hauts
+// ou plus bas que les 3 bougies de chaque cote. 9.99 : aucun niveau. -1 : illisible. d4 : derniere bougie H4 cloturee
+double Espace(int i,bool achat,int d4,double prix,double objectif)
+  {
+   double r[];
+   int n=186;
+   int lus=achat ? CopyHigh(noms[i],PERIOD_H4,d4,n,r) : CopyLow(noms[i],PERIOD_H4,d4,n,r);
+   if(lus!=n || objectif<=0)
+      return(-1);
+   double x=9.99;
+   for(int j=3; j<n-3; j++)
+     {
+      double ecart=achat ? r[j]-prix : prix-r[j];
+      if(ecart<=0)
+         continue;
+      bool net=true;
+      for(int k=1; k<=3 && net; k++)
+         net=achat ? (r[j]>r[j-k] && r[j]>=r[j+k]) : (r[j]<r[j-k] && r[j]<=r[j+k]);
+      if(net)
+         x=MathMin(x,ecart/objectif);
+     }
+   return(x);
+  }
+
+// Criteres 6, 7, 10 et 9 : pente H4 et taille en ATR, espace libre, distance du stop en ATR
+string Criteres(int i,bool achat,int d30,int d4,double taille,double prix,double stop)
+  {
+   double m4[],a4[],a30[];
+   if(stop<=0 || !LireA(hBandesH4[i],0,d4,BougiesPente+1,m4) || !LireA(hAtrH4[i],0,d4,1,a4) || !LireA(hAtr[i],0,d30,2,a30) || a4[0]<=0 || a30[0]<=0)
+      return("");
+   double risque=MathAbs(prix-stop);
+   return(DoubleToString((m4[BougiesPente]-m4[0])/a4[0],2)+"|"+DoubleToString(taille/a30[0],2)+"|"+DoubleToString(Espace(i,achat,d4,prix,risque*GainMinimum),2)+"|"+DoubleToString(risque/a30[0],2));
+  }
+
+// Les memes criteres sur la derniere bougie M30 cloturee
+string CriteresDuMoment(int i,bool achat,double prix)
+  {
+   double h[],b[];
+   if(CopyHigh(noms[i],PERIOD_M30,1,1,h)!=1 || CopyLow(noms[i],PERIOD_M30,1,1,b)!=1)
+      return("");
+   return(Criteres(i,achat,1,1,h[0]-b[0],prix,StopPlan(i,achat)));
+  }
+
 void Classer()
   {
    int n=ArraySize(rejoues);
@@ -1339,7 +1384,7 @@ void DemanderDeja()
    int fin=(int)MathMin(ArraySize(rejoues),rejeuListe+500);
    string liste="";
    for(int a=rejeuListe; a<fin; a++)
-      liste+=noms[rejoues[a].i]+"|"+(rejoues[a].achat ? "achat" : "vente")+"|"+IntegerToString((long)rejoues[a].entree-DecalagePasse(rejoues[a].entree))+"\n";
+      liste+=noms[rejoues[a].i]+"|"+(rejoues[a].achat ? "achat" : "vente")+"|"+IntegerToString((long)rejoues[a].entree-DecalagePasse(rejoues[a].entree))+"|"+rejoues[a].criteres+"\n";
    char envoi[];
    char recu[];
    string entetes;
@@ -1457,6 +1502,8 @@ void EnvoyerRejoue()
    if(!OrderCalcProfit((y.achat ? ORDER_TYPE_BUY : ORDER_TYPE_SELL),noms[y.i],1.0,y.prix,y.stop,perte) || perte>=0)
       perte=0;
    trade+="|"+DoubleToString(-perte,2)+"|"+DoubleToString(SymbolInfoDouble(noms[y.i],SYMBOL_VOLUME_STEP),4)+"|"+DoubleToString(SymbolInfoDouble(noms[y.i],SYMBOL_VOLUME_MIN),4)+"|"+DoubleToString(SymbolInfoDouble(noms[y.i],SYMBOL_VOLUME_MAX),2);
+   if(y.criteres!="")
+      trade+="|"+y.criteres;
    char recu[];
    string entetes;
    int code=WebRequest("POST",AdresseSite+"/api/mt5/rejoue","Content-Type: image/png\r\nAuthorization: Bearer "+CodeLiaison+"\r\nX-Rejeu: "+rejeuId+"\r\nX-Trade: "+trade+"\r\n",15000,image,recu,entetes);

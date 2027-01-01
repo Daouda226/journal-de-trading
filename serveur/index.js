@@ -204,6 +204,8 @@ function trade(t) {
     conditions: t.conditions && Number.isInteger(t.conditions.n) && t.conditions.n > 0 ? { n: Math.min(10, t.conditions.n), manque: liste(t.conditions.manque, 10, 80) } : null,
     // Trade passé par MetaTrader 5, relu d'une sauvegarde. Un trade existant garde ce que le serveur a noté.
     ...(t.rejeu && typeof t.rejeu === 'object' ? { rejeu: { r: nombre(t.rejeu.r), sortie: nombre(t.rejeu.sortie), lots: nombre(t.rejeu.lots) } } : {}),
+    // Mesures de MT5 à l'entrée, voir public/criteres.js
+    ...(Array.isArray(t.mes) && t.mes.length === 5 ? { mes: t.mes.map(nombre) } : {}),
     ...(t.mt5 && typeof t.mt5 === 'object' ? { mt5: { demo: t.mt5.demo === true, auto: t.mt5.auto === true, complete: true, monnaie: texte(t.mt5.monnaie, 8), lots: nombre(t.mt5.lots), prix: nombre(t.mt5.prix), stop: nombre(t.mt5.stop), objectif: nombre(t.mt5.objectif) } } : {}),
   };
 }
@@ -355,7 +357,7 @@ async function api(req, env, url, fond) {
     const r = await req.json().catch(() => ({})), v = await B.prepare("select doc from preferences where compte = ? and cle = 'regles'").bind(moi).first(), avant = v ? JSON.parse(v.doc) : {};
     // Une ancienne version de la page n'envoie pas ces champs : on garde leur valeur
     const garde = (k, f) => k in r ? f(r[k]) : avant[k], perte = x => typeof x === 'number' && x > 0 && x <= 1e12 ? x : null;
-    await ecrire(B, moi, 'regles', { perteJour: garde('perteJour', perte), perteSemaine: garde('perteSemaine', perte), conditions: garde('conditions', x => liste(x, 10, 80)), erreurs: garde('erreurs', x => liste(x, 15, 40)), sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), auto: garde('auto', x => x !== false), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null });
+    await ecrire(B, moi, 'regles', { perteJour: garde('perteJour', perte), perteSemaine: garde('perteSemaine', perte), conditions: garde('conditions', x => liste(x, 10, 80)), erreurs: garde('erreurs', x => liste(x, 15, 40)), sim: borne(r.sim, 30, 95), n: borne(r.n, 1, 100), win: borne(r.win, 1, 100), auto: garde('auto', x => x !== false), poids: garde('poids', x => Array.isArray(x) && x.length === 5 && x.every(v => Number.isInteger(v) && v >= 0) && x.reduce((a, b) => a + b, 0) === 60 ? x : null), dev: texte(r.dev, 6) || '$', capital: typeof r.capital === 'number' && r.capital >= 0 && r.capital <= 1e12 ? r.capital : null });
     return json({ ok: true });
   }
   if (quoi === 'mouvements' && UUID.test(id || '')) {
@@ -398,7 +400,7 @@ async function api(req, env, url, fond) {
     if (m === 'POST' && id === 'lien') return json({ code: await mt5.lier(B, moi) });
     if (m === 'POST' && id === 'ordre') { 
       const x = await req.json().catch(() => ({})), j = x.journal && typeof x.journal === 'object' ? x.journal : {};
-      await mt5.commander(B, moi, x, actif => ({ ...trade({ actif, sens: x.sens, ut: j.ut, date: MOMENT.test(j.date) ? j.date : new Date().toISOString().slice(0, 16), resu: 'ouvert', sig: j.sig, avis: j.avis, conditions: j.conditions }), tz: Number.isInteger(j.tz) && Math.abs(j.tz) <= 900 ? j.tz : 0 }), Erreur);
+      await mt5.commander(B, moi, x, actif => ({ ...trade({ actif, sens: x.sens, ut: j.ut, date: MOMENT.test(j.date) ? j.date : new Date().toISOString().slice(0, 16), resu: 'ouvert', sig: j.sig, avis: j.avis, conditions: j.conditions, mes: j.mes }), tz: Number.isInteger(j.tz) && Math.abs(j.tz) <= 900 ? j.tz : 0 }), Erreur);
       return json(await mt5.vue(B, moi));
     }
     if (m === 'DELETE') { await mt5.delier(B, moi); return json(await mt5.vue(B, moi)) }

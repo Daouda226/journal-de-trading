@@ -90,6 +90,12 @@ function decrire(achat, v) {
   const [r4, pente, r30, taille, corps] = v, n = (x, d) => x.toFixed(d).replace('.', ',');
   return `Tendance H4 ${achat ? 'haussière' : 'baissière'} : RSI (34) à ${n(r4, 0)}, clôture ${achat ? 'au-dessus' : 'en dessous'} de la bande du milieu, qui ${achat ? 'monte' : 'descend'} de ${n(Math.abs(pente), 1)} ATR en 5 bougies (${Math.abs(pente) >= 1 ? 'pente forte' : Math.abs(pente) >= .5 ? 'pente nette' : 'pente douce'}). En M30, bandes de Bollinger resserrées pendant au moins 5 bougies, puis la dernière bougie clôture ${achat ? 'au-dessus de la bande supérieure' : 'en dessous de la bande inférieure'}. Bougie de cassure ${achat ? 'haussière' : 'baissière'} de ${n(taille, 1)} ATR, corps de ${n(corps, 0)} % (${taille >= 2 ? 'très grande' : taille >= 1.4 ? 'grande' : 'moyenne'}). RSI M30 à ${n(r30, 0)}, ${achat ? 'en hausse' : 'en baisse'}.`;
 }
+// Critères 6 à 10 d'un trade, dans l'ordre de public/criteres.js : force H4 dans le sens du trade, taille, heure GMT, stop, espace libre
+function criteres(l, achat, t) {
+  const v = l.map(x => x === '' || x === undefined ? NaN : Number(x)); if (v.length !== 4 || !v.every(Number.isFinite)) return null;
+  const [pente, taille, espace, stop] = v, r = x => Math.round(Math.max(-99, Math.min(99, x)) * 100) / 100;
+  return [r(achat ? pente : -pente), r(taille), r(t % 86400 / 3600), r(stop), espace < 0 ? null : r(espace)];
+}
 const numero = (compte, rejeu, sym, sens, t) => { const h = createHash('sha256').update([compte, rejeu, sym, sens, t].join('|')).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}` };
 // MT5 demande quels trades sont déjà dans le journal : une ligne « symbole|sens|heure » par trade, un chiffre 1 ou 0 en réponse
 export async function dejaRejoues(req, B) {
@@ -97,13 +103,16 @@ export async function dejaRejoues(req, B) {
   const d = await lireRejeu(B, l.compte); if (!d || d.id !== req.headers.get('X-Rejeu') || !['attente', 'cours'].includes(d.statut)) return texteBrut('FINI', 410);
   const brut = await req.text(), lignes = brut.trim().split('\n'); if (brut.length > 50_000 || lignes.length > 500) return texteBrut('ERREUR', 400);
   const la = new Set((await B.prepare("select id from journal where compte = ? and json_extract(doc, '$.rejeu') is not null").bind(l.compte).all()).results.map(x => x.id));
+  // Les trades déjà présents reçoivent leurs mesures, sans nouvelle photo
+  const m = lignes.map(x => x.trim().split('|')).filter(c => c.length === 7).map(c => [numero(l.compte, d.id, c[0], c[1], Number(c[2])), criteres(c.slice(3), c[1] === 'achat', Number(c[2]))]).filter(([i, v]) => v && la.has(i)).map(([i, v]) => [i, JSON.stringify(v)]);
+  if (m.length) await B.prepare("update journal set doc = json_set(doc, '$.mes', json(j.m)) from (select json_extract(value, '$[0]') as i, json_extract(value, '$[1]') as m from json_each(?2)) as j where journal.compte = ?1 and journal.id = j.i and json_extract(journal.doc, '$.mes') is null").bind(l.compte, JSON.stringify(m)).run();
   return texteBrut(la.size ? lignes.map(x => { const [sym, sens, t] = x.trim().split('|'); return la.has(numero(l.compte, d.id, sym, sens, Number(t))) ? 1 : 0 }).join('') : '0'.repeat(lignes.length));
 }
 export async function recevoirRejoue(req, B, ajouter) {
   const l = await parCode(req, B); if (!l) return texteBrut('REFUS', 401);
   const d = await lireRejeu(B, l.compte); if (!d || d.id !== req.headers.get('X-Rejeu') || !['attente', 'cours'].includes(d.statut)) return texteBrut('FINI', 410);
-  const c = (req.headers.get('X-Trade') || '').split('|'), [sym, sens] = c, v = c.slice(2).map(Number), [t, fin, prix, stop, objectif, sortie, r, ...reste] = v, mesures = reste.slice(0, 5), [perte = 0, pas = 0, mini = 0, maxi = 0] = reste.slice(5);
-  if (![14, 18].includes(c.length) || !sym || sym.length > 30 || !['achat', 'vente'].includes(sens) || !v.every(Number.isFinite) || !(t > 1e9 && fin >= t && fin < Date.now() / 1000 + 86400) || Math.abs(r) > 100) return texteBrut('ERREUR', 400);
+  const c = (req.headers.get('X-Trade') || '').split('|'), [sym, sens] = c, v = c.slice(2).map(Number), [t, fin, prix, stop, objectif, sortie, r, ...reste] = v, mesures = reste.slice(0, 5), [perte = 0, pas = 0, mini = 0, maxi = 0] = reste.slice(5), mes = c.length === 22 ? criteres(c.slice(18), sens === 'achat', t) : null;
+  if (![14, 18, 22].includes(c.length) || !sym || sym.length > 30 || !['achat', 'vente'].includes(sens) || !v.every(Number.isFinite) || !(t > 1e9 && fin >= t && fin < Date.now() / 1000 + 86400) || Math.abs(r) > 100) return texteBrut('ERREUR', 400);
   // Le même trade renvoyé garde le même numéro : pas de doublon
   const id = numero(l.compte, d.id, sym, sens, t);
   if (await B.prepare('select 1 as ok from journal where compte = ? and id = ?').bind(l.compte, id).first()) return texteBrut('OK');
@@ -116,7 +125,7 @@ export async function recevoirRejoue(req, B, ajouter) {
   const quand = s => new Date(s * 1000 + d.tz * 6e4).toISOString().slice(0, 16), taille = perte > 0 && pas > 0 ? Math.min(Math.floor(d.unite / perte / pas + 1e-6) * pas, maxi || Infinity) : 0, lots = taille > 0 && taille >= mini - 1e-9 ? Math.round(taille * 1e4) / 1e4 : 0;
   // Comme un vrai ordre : lot arrondi vers le bas, donc un peu moins que le risque prévu. Sans lot possible, le risque prévu est gardé.
   const pnl = Math.round(r * (lots ? lots * perte : d.unite) * 100) / 100 || (r > 0 ? .01 : -.01);
-  const doc = { actif: devise(sym), sens, ut: 'M30', strat: '', entree: prix, sl: stop, tp: objectif, date: quand(t), resu: r > 0 ? 'gagne' : 'perdu', pnl, com: '', photo, sig: decrire(sens === 'achat', mesures), avis: null, fin: quand(fin), photo2: null, erreurs: [], conditions: null, rejeu: { r, sortie, lots } };
+  const doc = { actif: devise(sym), sens, ut: 'M30', strat: '', entree: prix, sl: stop, tp: objectif, date: quand(t), resu: r > 0 ? 'gagne' : 'perdu', pnl, com: '', photo, sig: decrire(sens === 'achat', mesures), avis: null, fin: quand(fin), photo2: null, erreurs: [], conditions: null, rejeu: { r, sortie, lots }, ...(mes ? { mes } : {}) };
   await B.prepare('insert into journal (compte, id, date, doc) values (?, ?, ?, ?) on conflict (compte, id) do nothing').bind(l.compte, id, doc.date, JSON.stringify(doc)).run();
   return texteBrut('OK');
 }
@@ -126,7 +135,7 @@ async function suivreRejeu(B, compte, x) {
   if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'ARRET|' + id : null;
   if (!en) return null;
   if (!r) return `REJEU|${d.id}|${d.mois}`;
-  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), attend: r.j === true, filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], objectifs: Array.isArray(r.o) ? r.o.slice(0, 3).map(o => [entier(o?.[0]), entier(o?.[1]), nombre(o?.[2])]) : [],
+  const m = texte(r.m, 150), n = { ...d, statut: r.e === 3 ? (m ? 'erreur' : 'fini') : 'cours', etape: entier(r.e), k: entier(r.k), fait: entier(r.fait), total: entier(r.total), rates: entier(r.rates), mes: !!d.mes || r.e === 3 && !m && x.v >= 11, attend: r.j === true, filtres: Array.isArray(r.f) ? r.f.slice(0, 9).map(entier) : [], objectifs: Array.isArray(r.o) ? r.o.slice(0, 3).map(o => [entier(o?.[0]), entier(o?.[1]), nombre(o?.[2])]) : [],
     devises: Array.isArray(r.d) ? r.d.slice(0, 20).map(o => [devise(texte(o?.[0], 30)), entier(o?.[1]), entier(o?.[2]), nombre(o?.[3]), Number.isInteger(o?.[4]) && o[4] > 0 && o[4] < 1e10 ? o[4] : 0]) : [],
     annees: Array.isArray(r.a) ? r.a.slice(0, 60).map(o => [entier(o?.[0]), entier(o?.[1]), entier(o?.[2]), nombre(o?.[3])]) : [], pire: Array.isArray(r.p) ? [entier(r.p[0]), nombre(r.p[1])] : null, m };
   if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare(`update preferences set doc = ? where ${REJEU} and json_extract(doc, '$.id') = ? and ${enMarche}`).bind(JSON.stringify(n), compte, d.id).run();
@@ -140,9 +149,9 @@ export async function echanger(req, B, fond) {
   const brut = await req.text(), t = Date.now(); let x = null; if (brut.length < 20_000) try { x = JSON.parse(brut) } catch {}
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
-  const etat = { photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, mes: x.v >= 11, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
-    symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv) })) };
+    symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv), ca: criteres(String(s.ca ?? '').split('|'), true, t / 1000), cv: criteres(String(s.cv ?? '').split('|'), false, t / 1000) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
   // Le plan vient d'être respecté sur un marché : une notification par bougie de 30 minutes
   const avant = l.etat ? JSON.parse(l.etat).symboles : [], plein = '1'.repeat(REGLES);

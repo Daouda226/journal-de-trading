@@ -34,7 +34,7 @@ struct MqlCalendarValue { ulong event_id; datetime time; }; struct MqlCalendarEv
 struct MqlTradeTransaction { int type; ulong deal; }; struct MqlTradeRequest {}; struct MqlTradeResult {};
 // ---- Monde simulé
 struct Bande { std::vector<double> mil, haut, bas; };
-struct Symb { double bid = 1.1000, ask = 1.1002; string base = "EUR", profit = "USD"; int d = 5; double contrat = 100000; Bande b4, b30; std::vector<double> r4, r30, atr, atr4, c4, c30, o30, h30, l30; std::vector<MqlRates> rates; std::vector<datetime> t4; };
+struct Symb { double bid = 1.1000, ask = 1.1002; string base = "EUR", profit = "USD"; int d = 5; double contrat = 100000; Bande b4, b30; std::vector<double> r4, r30, atr, atr4, c4, h4, l4, c30, o30, h30, l30; std::vector<MqlRates> rates; std::vector<datetime> t4; };
 struct Deal { ulong pos; int entree; double profit, frais, vol; datetime t; int type = 0; };
 struct Pos { ulong t; string s; int type; double lots, sl, tp; };
 namespace M {
@@ -69,7 +69,7 @@ inline int Copie(std::vector<double> &src, int d, int n, Tab<double> &r) { int f
 inline int CopyBuffer(int h, int t, int d, int n, Tab<double> &r) { auto [s, k] = M::handles[h]; Symb &x = M::symboles[s]; if (k < 2) { Bande &b = k ? x.b30 : x.b4; return Copie(t == 0 ? b.mil : t == 1 ? b.haut : b.bas, d, n, r); } return Copie(k == 2 ? x.r4 : k == 3 ? x.r30 : k == 5 ? x.atr4 : x.atr, d, n, r); }
 inline int CopyClose(string s, int p, int d, int n, Tab<double> &r) { return Copie(p == PERIOD_H4 ? M::symboles[s].c4 : M::symboles[s].c30, d, n, r); }
 inline int CopyOpen(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].o30, d, n, r); } inline int StringFind(string s, string x) { size_t p = s.find(x); return p == string::npos ? -1 : (int)p; }
-inline int CopyHigh(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].h30, d, n, r); } inline int CopyLow(string s, int, int d, int n, Tab<double> &r) { return Copie(M::symboles[s].l30, d, n, r); }
+inline int CopyHigh(string s, int p, int d, int n, Tab<double> &r) { return Copie(p == PERIOD_H4 ? M::symboles[s].h4 : M::symboles[s].h30, d, n, r); } inline int CopyLow(string s, int p, int d, int n, Tab<double> &r) { return Copie(p == PERIOD_H4 ? M::symboles[s].l4 : M::symboles[s].l30, d, n, r); }
 inline datetime TimeGMT() { return M::maintenant; } inline datetime TimeLocal() { return M::maintenant; } inline datetime TimeTradeServer() { return M::maintenant + M::decalage; }
 inline void TimeToStruct(datetime t, MqlDateTime &x) { time_t u = t; tm g; gmtime_r(&u, &g); x.year = g.tm_year + 1900; x.hour = g.tm_hour; x.day_of_week = g.tm_wday; }
 inline datetime StringToTime(string s) { tm g{}; sscanf(s.c_str(), "%d.%d.%d %d:%d", &g.tm_year, &g.tm_mon, &g.tm_mday, &g.tm_hour, &g.tm_min); g.tm_year -= 1900; g.tm_mon--; return timegm(&g); }
