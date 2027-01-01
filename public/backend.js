@@ -34,7 +34,7 @@ window.Backend = (() => {
     signer: (id, sig) => appel('PATCH', 'trades/' + id, { sig }),
     supprimer: id => appel('DELETE', 'trades/' + id),
     enregistrerRegles: r => appel('PUT', 'regles', r),
-    mt5: () => appel('GET', 'mt5'),
+    mt5: () => appel('GET', 'mt5?tz=' + -new Date().getTimezoneOffset()),
     lancerRejeu: x => appel('POST', 'mt5/rejeu', x),
     arreterRejeu: () => appel('DELETE', 'mt5/rejeu/arret'),
     effacerRejeu: () => appel('DELETE', 'mt5/rejeu'),

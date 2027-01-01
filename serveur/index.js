@@ -155,11 +155,11 @@ async function ajouterPhoto(env, moi, grande, petite) {
   return id;
 }
 // Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (900 par jour : Cloudflare offre 1 000 écritures KV par jour, le reste sert aux photos des vrais trades)
-async function ajouterRejouee(env, moi, o) {
+async function ajouterRejouee(env, moi, o, cle = 'rejeu', max = 900) {
   const B = env.BASE; if (extension(o) !== 'png' || o.length > 600000) throw new Erreur('image');
   const { limiteMo } = await lireStockage(B), u = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
   if (u.o + o.length > limiteMo * 1e6) throw new Erreur('quota_compte', 413);
-  if (!await compter(B, `rejeu:${moi}:` + new Date().toISOString().slice(0, 10), 900, Date.now() + 2 * 864e5)) throw new Erreur('rejeu_jour', 429);
+  if (!await compter(B, `${cle}:${moi}:` + new Date().toISOString().slice(0, 10), max, Date.now() + 2 * 864e5)) throw new Erreur(cle === 'rejeu' ? 'rejeu_jour' : 'photos_jour', 429);
   const id = randomUUID() + '.png';
   await env.PHOTOS.put(moi + '/' + id, o).catch(e => { console.error(e); throw new Erreur('stockage_plein', 507) });
   await B.prepare("insert into photos (compte, id, octets, lieu, ref) values (?, ?, ?, 'petite', null)").bind(moi, id, o.length).run();
@@ -182,7 +182,7 @@ async function effacerCompte(env, id) {
   const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
   for (const p of l) await effacerPhoto(env, id, p);
   if (l.length === 12) return false;
-  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'captures where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
+  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'positions where compte', 'captures where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
 
@@ -206,7 +206,7 @@ function trade(t) {
     ...(t.rejeu && typeof t.rejeu === 'object' ? { rejeu: { r: nombre(t.rejeu.r), sortie: nombre(t.rejeu.sortie), lots: nombre(t.rejeu.lots) } } : {}),
     // Mesures de MT5 à l'entrée, voir public/criteres.js
     ...(Array.isArray(t.mes) && t.mes.length === 5 ? { mes: t.mes.map(nombre) } : {}),
-    ...(t.mt5 && typeof t.mt5 === 'object' ? { mt5: { demo: t.mt5.demo === true, auto: t.mt5.auto === true, complete: true, monnaie: texte(t.mt5.monnaie, 8), lots: nombre(t.mt5.lots), prix: nombre(t.mt5.prix), stop: nombre(t.mt5.stop), objectif: nombre(t.mt5.objectif), risque: nombre(t.mt5.risque) } } : {}),
+    ...(t.mt5 && typeof t.mt5 === 'object' ? { mt5: { demo: t.mt5.demo === true, ...(t.mt5.manuel === true ? { manuel: true } : {}), auto: t.mt5.auto === true, complete: true, monnaie: texte(t.mt5.monnaie, 8), lots: nombre(t.mt5.lots), prix: nombre(t.mt5.prix), stop: nombre(t.mt5.stop), objectif: nombre(t.mt5.objectif), risque: nombre(t.mt5.risque) } } : {}),
   };
 }
 // Réussi ou Perdant : le trade est définitif
@@ -263,6 +263,7 @@ async function api(req, env, url, fond) {
   if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B, fond) }
   if (m === 'POST' && quoi === 'mt5' && id === 'image') { await preparer(B); return mt5.recevoirPhoto(req, B) }
   if (m === 'POST' && quoi === 'mt5' && id === 'rejoue' && sous === 'liste') { await preparer(B); return mt5.dejaRejoues(req, B) }
+  if (m === 'POST' && quoi === 'mt5' && id === 'position') { await preparer(B); return mt5.recevoirPosition(req, B, (c, o) => ajouterRejouee(env, c, o, 'photos', 100), (c, p) => effacerPhoto(env, c, { id: p, lieu: 'petite' })) }
   if (m === 'POST' && quoi === 'mt5' && id === 'rejoue') { await preparer(B); return mt5.recevoirRejoue(req, B, (c, o) => ajouterRejouee(env, c, o)) }
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);
@@ -339,6 +340,8 @@ async function api(req, env, url, fond) {
     if (m === 'POST' && sous === 'completer') { await completer(B, moi, id, await req.json().catch(() => ({}))); return json({ ok: true }) }
     if (m === 'PUT') {
       const d = trade(await req.json().catch(() => null));
+      // MT5 a peut-être ajouté la photo pendant la modification
+      if (!d.photo) { const a = await B.prepare("select json_extract(doc, '$.photo') as p from journal where compte = ? and id = ? and json_extract(doc, '$.mt5') is not null").bind(moi, id).first(); if (a?.p) d.photo = a.p }
       if (!await B.prepare(`insert into journal (compte, id, date, doc) values (?1, ?2, ?3, ?4) on conflict (compte, id) do update set date = ?3, doc = case when json_extract(journal.doc, '$.mt5') is null then json_remove(?4, '$.mt5') else json_set(?4, '$.mt5', json(json_extract(journal.doc, '$.mt5'))) end where ${MODIFIABLE} returning id`).bind(moi, id, d.date, JSON.stringify(d)).first()) throw new Erreur('verrouille', 409);
       return json({ ok: true });
     }
@@ -396,7 +399,7 @@ async function api(req, env, url, fond) {
     if (m === 'DELETE' && id === 'rejeu') { if (sous === 'arret') { await mt5.arreterRejeu(B, moi); return json(await mt5.vue(B, moi)) } return json({ reste: await mt5.effacerRejeu(B, moi, p => effacerPhoto(env, moi, p)) }) }
     if (m === 'GET' && id === 'photo') return mt5.lirePhoto(B, moi, sous, Erreur);
     if (m === 'POST' && id === 'photo') return json(await mt5.demanderPhoto(B, moi, await req.json().catch(() => null) || {}, Erreur));
-    if (m === 'GET') return json(await mt5.vue(B, moi));
+    if (m === 'GET') return json(await mt5.vue(B, moi, url.searchParams.has('tz') ? Number(url.searchParams.get('tz')) : undefined));
     if (m === 'POST' && id === 'lien') return json({ code: await mt5.lier(B, moi) });
     if (m === 'POST' && id === 'ordre') { 
       const x = await req.json().catch(() => ({})), j = x.journal && typeof x.journal === 'object' ? x.journal : {};

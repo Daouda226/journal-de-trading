@@ -231,8 +231,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <label>Conditions avant d’entrer, une par ligne (10 au plus)<textarea id="d-cond" rows="6" placeholder="Je suis dans le sens de la tendance&#10;Mon stop est placé&#10;Je risque 1 % au maximum"></textarea></label>
 <label>Erreurs à suivre, une par ligne (15 au plus)<textarea id="d-err" rows="6"></textarea></label>
 <section class="row full" style="padding-block:0;margin:0;align-items:center"><button class="main" id="d-ok" disabled>Enregistrer</button><span class="mute" id="d-msg" role="status"></span></section></form></div>
-<div class="rules" id="x-bloc"><h3>MetaTrader 5</h3><p class="mute">Acheter et vendre depuis l’application, seulement quand votre plan est respecté. MT5 doit rester ouvert sur un ordinateur. Votre mot de passe de courtier n’est jamais demandé.</p>
-<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 2.20 suit votre plan révisé et sait rejouer le passé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
+<div class="rules" id="x-bloc"><h3>MetaTrader 5</h3><p class="mute">Vos trades s’inscrivent seuls dans le journal avec leur photo, même ouverts à la main dans MT5, puis se clôturent avec leur résultat. Acheter et vendre depuis l’application, seulement quand votre plan est respecté. MT5 doit rester ouvert sur un ordinateur. Votre mot de passe de courtier n’est jamais demandé.</p>
+<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 2.30 suit votre plan révisé et sait rejouer le passé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
 <section class="row" style="padding-block:0"><button class="main" id="x-lier">Créer un code de liaison</button><button id="x-copier" hidden>Copier le code</button><button id="x-delier" hidden>Couper la liaison</button></section><code id="x-code" hidden></code><p class="mute" id="x-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules" id="rj-bloc" hidden><h3>Rejeu du passé</h3><p class="mute">MT5 retrouve les signaux de votre plan dans les vrais prix passés de votre courtier. Chaque trade entre dans le journal avec la photo du graphique au moment de l’entrée. Ces trades servent à la comparaison, jamais à votre Bilan ni à votre capital.</p>
 <label id="rj-l" style="max-width:260px">Période<select id="rj-mois"><option value="3">3 derniers mois</option><option value="6">6 derniers mois</option><option value="12" selected>12 derniers mois</option><option value="24">24 derniers mois</option><option value="60">5 dernières années</option><option value="120">10 dernières années</option></select></label>
@@ -272,8 +272,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=51"></script>
-<script src="fichiers.js?v=51"></script>
-<script src="criteres.js?v=51"></script>
-<script src="app.js?v=51"></script>
+<script src="backend.js?v=52"></script>
+<script src="fichiers.js?v=52"></script>
+<script src="criteres.js?v=52"></script>
+<script src="app.js?v=52"></script>
 </body></html>

@@ -23,7 +23,7 @@ with sync_playwright() as p:
                 b = r.request.post_data_buffer.decode('latin1'); appels.append(b)
                 if 'chercher' in b: return r.fulfill(json={'lisible': True, 'description': 'd', 'semblables': [{'i': i, 'score': 70, 'raison': ''} for i in range(150)]})
                 r.fulfill(json={'comparaisons': [{'n': q, 'score': 0 if q == 1 else 70, 'scoreMt5': 0 if q == 1 else 75, 'commun': '', 'difference': ''} for q in (1, 2, 3, 4)]})
-            g.route('**/api/donnees', donnees); g.route('**/api/mt5', mt5); g.route('**/api/analyse*', analyse); large = lambda: g.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            g.route('**/api/donnees', donnees); g.route(lambda u: '/api/mt5?' in u, mt5); g.route('**/api/analyse*', analyse); large = lambda: g.evaluate('document.documentElement.scrollWidth<=innerWidth')
             def comparer(sens='achat'): g.reload(); g.wait_for_timeout(1500); g.click('#t-trader'); g.locator('#vPick').set_input_files(str(SORTIE / 'c.jpg')); g.wait_for_timeout(500); g.select_option('#vActif', 'EUR/USD'); g.select_option('#vSens', sens); g.wait_for_timeout(200); g.click('#bCmp'); g.wait_for_selector('#mesT'); return g.inner_text('#mesT'), int(g.inner_text('#res dd >> nth=0').split(',')[0].split()[0]), g
             connecte[0] = True; m, n1, _ = comparer(); assert 'avant l’objectif (espace 0,5)' in m and '60 points' in m, (m, g.inner_text('#res')); assert large(); g.locator('#res').screenshot(path=str(SORTIE / f'k-{nom}-avis.png'))
             connecte[0] = False; m, n2, _ = comparer(); assert 'photos seules' in m and n2 > n1 and n2 == 146, (m, n1, n2) # 150 moins 4 graphiques opposés

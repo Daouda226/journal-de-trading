@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.20"
+#property version   "2.30"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -14,6 +14,7 @@ input double RisquePourcent=0;            // Risque par trade en % (obligatoire,
 input double GainMinimum=1.0;             // Objectif : nombre de fois le risque (1 au moins)
 input bool   AutoriserCompteReel=false;   // Autoriser le compte reel
 input bool   GardienActif=false;          // Gardien : fermer les trades manuels hors plan
+input bool   EnregistrerManuels=true;     // Inscrire dans le journal les trades ouverts a la main dans MT5
 input int    HeureDebut=7;                // Debut (heure GMT)
 input int    HeureFin=14;                 // Fin (heure GMT)
 input int    MinutesAnnonce=30;           // Minutes sans trade avant une annonce importante
@@ -69,6 +70,14 @@ long photoGraphique=0;      // graphique ouvert expres, a refermer
 int photoBandes=INVALID_HANDLE;
 int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
+
+// Trades ouverts a la main dans MT5, a inscrire dans le journal
+ulong vus[];                // positions que le site connait deja
+string recentes="";         // positions deja fermees, pas encore inscrites
+datetime recentesVues=0;
+string posTicket="";        // photo d'entree en cours
+int posI=0;
+datetime posHeure=0;
 
 // Rejeu du passe : les signaux du plan retrouves dans l'historique des prix
 #define REJEU_MAX 3000   // photos ; les resultats comptent tous les trades
@@ -179,8 +188,11 @@ void OnTimer()
    Garder();
    if(photoId!="")
       ContinuerPhoto();
-   if(rejeuId!="")
-      ContinuerRejeu();
+   if(posTicket!="")
+      ContinuerPosition();
+   else
+      if(rejeuId!="")
+         ContinuerRejeu();
    // Hors des horaires du plan, un echange toutes les 6 secondes suffit
    if(!DansHoraires() && (rejeuId=="" || rejeuDemain) && resultats=="" && TimeLocal()-dernierEchange<6)
       return;
@@ -640,8 +652,8 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
      }
-   string debut="{\"v\":11,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
-   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
+   string debut="{\"v\":12,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"positions\":["+Positions()+"]"+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
 void Echanger()
@@ -692,10 +704,24 @@ void Echanger()
       Executer(champs[1],champs[2],champs[3]=="achat",StringToDouble(champs[4]));
       dernierEchange=0; // renvoie le compte rendu au prochain passage
      }
+   // VUS|position,position : deja dans le journal
+   for(int i=1; i<nb; i++)
+      if(StringSplit(lignes[i],'|',champs)==2 && champs[0]=="VUS")
+        {
+         string t[];
+         int m=StringSplit(champs[1],',',t);
+         for(int j=0; j<m; j++)
+            Retenir((ulong)StringToInteger(t[j]));
+         recentes="";
+        }
+   // POSITION|position|symbole|unite de temps|heure GMT : photo d'entree demandee
+   for(int i=1; i<nb; i++)
+      if(StringSplit(lignes[i],'|',champs)==5 && champs[0]=="POSITION")
+         PreparerPosition(champs[1],champs[2],champs[3],(datetime)StringToInteger(champs[4]));
    // PHOTO|id|symbole|unite de temps
    for(int i=1; i<nb; i++)
       if(StringSplit(lignes[i],'|',champs)==4 && champs[0]=="PHOTO")
-         PreparerPhoto(champs[1],champs[2],champs[3]);
+         PreparerPhoto(champs[1],champs[2],champs[3],false);
    // Fin de rejeu recue par le site
    if(rejeuEtape==3)
       FinirRejeu();
@@ -1378,6 +1404,229 @@ bool FairePng(uchar &brut[],int l,int h,char &image[])
    return(true);
   }
 
+// Vraie photo de MT5 dont la derniere bougie est "voulu". 0 : pas encore prete, 1 : faite, -1 : impossible
+int PhotoPassee(int i,int voulu,char &image[])
+  {
+   if(voulu<1 || !OuvrirGraphique(i))
+      return(-1);
+   int premiere=(int)ChartGetInteger(rejeuGraphique,CHART_FIRST_VISIBLE_BAR);
+   int visibles=(int)ChartGetInteger(rejeuGraphique,CHART_VISIBLE_BARS);
+   int parBougie=8; // pixels par bougie a l'echelle 3
+   if(ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)>0)
+      parBougie=(int)MathMax(1,MathRound((double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_PIXELS)/(double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)));
+   int barres=(int)MathMax(40,MathFloor(800.0/parBougie));
+   // Un graphique large ne peut pas montrer une bougie recente aussi pres du bord gauche
+   int cible=(int)MathMax(voulu+barres-1,visibles-1);
+   rejeuAttente++;
+   if(rejeuAttente<2 || premiere!=cible)
+     {
+      if(rejeuAttente>8)
+         return(-1);
+      // Deux essais depuis la fin du graphique, puis une correction depuis la position actuelle
+      if(rejeuAttente<=2)
+         ChartNavigate(rejeuGraphique,CHART_END,-(int)MathMax(0,cible-visibles+1));
+      else
+         ChartNavigate(rejeuGraphique,CHART_CURRENT_POS,premiere-cible);
+      ChartRedraw(rejeuGraphique);
+      return(0);
+     }
+   barres=cible-voulu+1;
+   int largeur=barres*parBougie+200;
+   if(largeur>2400 || !CalerEchelle(i,voulu,barres))
+      return(-1);
+   char bmp[];
+   if(!PrendreImage(rejeuGraphique,FICHIER_BMP,largeur,560,ALIGN_LEFT,bmp) || !CouperApres(bmp,(barres-1)*parBougie+parBougie*3/4,image))
+      return(rejeuAttente>8 ? -1 : 0);
+   return(1);
+  }
+
+//+------------------------------------------------------------------+
+//| Trades ouverts a la main : le journal les inscrit tout seul      |
+//+------------------------------------------------------------------+
+bool DejaVu(ulong p)
+  {
+   for(int i=0; i<ArraySize(vus); i++)
+      if(vus[i]==p)
+         return(true);
+   return(false);
+  }
+
+// Une position sans stop reste envoyee : son risque sera connu quand le stop sera place
+void Retenir(ulong p)
+  {
+   if(p==0 || DejaVu(p) || (PositionSelectByTicket(p) && PositionGetDouble(POSITION_SL)<=0))
+      return;
+   int n=ArraySize(vus);
+   ArrayResize(vus,n+1,50);
+   vus[n]=p;
+  }
+
+// Unite de temps du graphique ouvert sur ce symbole ; M30, celle du plan, passe en premier
+string UniteDe(string s)
+  {
+   string u="";
+   for(long g=ChartFirst(); g>=0; g=ChartNext(g))
+     {
+      if(ChartSymbol(g)!=s || g==rejeuGraphique || g==photoGraphique)
+         continue;
+      if(ChartPeriod(g)==PERIOD_M30)
+         return("M30");
+      if(u=="")
+         u=StringSubstr(EnumToString(ChartPeriod(g)),7,-1);
+     }
+   return(u=="" ? "M30" : u);
+  }
+
+string UnePosition(ulong p,string s,bool achat,double lots,double prix,double stop,double objectif,datetime t,bool fermee)
+  {
+   int d=(int)SymbolInfoInteger(s,SYMBOL_DIGITS);
+   double perte=0;
+   if(stop<=0 || !OrderCalcProfit((achat ? ORDER_TYPE_BUY : ORDER_TYPE_SELL),s,lots,prix,stop,perte) || perte>0)
+      perte=0;
+   string unite=fermee ? "M30" : UniteDe(s);
+   // Criteres 6 a 10 au moment de l'entree
+   string c="";
+   int i=-1;
+   for(int j=0; j<ArraySize(noms); j++)
+      if(noms[j]==s)
+         i=j;
+   int d30=i<0 ? -1 : iBarShift(s,PERIOD_M30,t,false);
+   int d4=i<0 ? -1 : iBarShift(s,PERIOD_H4,t,false);
+   double h[],b[];
+   if(unite=="M30" && d30>=0 && d4>=0 && CopyHigh(s,PERIOD_M30,d30+1,1,h)==1 && CopyLow(s,PERIOD_M30,d30+1,1,b)==1)
+      c=Criteres(i,achat,d30+1,d4+1,h[0]-b[0],prix,stop);
+   return("{\"t\":\""+IntegerToString((long)p)+"\",\"s\":\""+Propre(s)+"\",\"a\":"+(achat ? "true" : "false")+",\"v\":"+DoubleToString(lots,2)+",\"p\":"+DoubleToString(prix,d)+",\"sl\":"+DoubleToString(stop,d)+",\"tp\":"+DoubleToString(objectif,d)+",\"h\":"+IntegerToString((long)t-Decalage())+",\"r\":"+DoubleToString(-perte,2)+",\"f\":"+(fermee ? "true" : "false")+",\"u\":\""+unite+"\",\"c\":\""+c+"\"}");
+  }
+
+string Positions()
+  {
+   string s="";
+   if(!EnregistrerManuels || !TerminalInfoInteger(TERMINAL_CONNECTED))
+      return(s);
+   int n=0;
+   for(int i=0; i<PositionsTotal() && n<10; i++)
+     {
+      string nom=PositionGetSymbol(i);
+      ulong p=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      // Magique 0 : ouvert a la main. Les ordres du journal et des autres programmes ne passent pas ici
+      if(nom=="" || PositionGetInteger(POSITION_MAGIC)!=0 || DejaVu(p))
+         continue;
+      if(s!="")
+         s+=",";
+      s+=UnePosition(p,nom,PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY,PositionGetDouble(POSITION_VOLUME),PositionGetDouble(POSITION_PRICE_OPEN),PositionGetDouble(POSITION_SL),PositionGetDouble(POSITION_TP),(datetime)PositionGetInteger(POSITION_TIME),false);
+      n++;
+     }
+   if(TimeLocal()-recentesVues>=60)
+     {
+      recentesVues=TimeLocal();
+      recentes=Recentes();
+     }
+   return(s+(s!="" && recentes!="" ? "," : "")+recentes);
+  }
+
+// Trades ouverts et deja refermes pendant que MT5 etait eteint ou entre deux echanges : trois derniers jours
+string Recentes()
+  {
+   string s="";
+   ulong l[];
+   datetime t=TimeTradeServer();
+   if(!HistorySelect(t-3*86400,t+86400))
+      return(s);
+   for(int j=0; j<HistoryDealsTotal(); j++)
+     {
+      ulong d=HistoryDealGetTicket(j);
+      long type=HistoryDealGetInteger(d,DEAL_TYPE);
+      ulong p=(ulong)HistoryDealGetInteger(d,DEAL_POSITION_ID);
+      if(HistoryDealGetInteger(d,DEAL_ENTRY)!=DEAL_ENTRY_IN || HistoryDealGetInteger(d,DEAL_MAGIC)!=0 || (type!=DEAL_TYPE_BUY && type!=DEAL_TYPE_SELL) || p==0 || DejaVu(p))
+         continue;
+      int n=ArraySize(l);
+      if(n>0 && l[n-1]==p)
+         continue;
+      ArrayResize(l,n+1);
+      l[n]=p;
+     }
+   int faits=0;
+   for(int k=0; k<ArraySize(l) && faits<10; k++)
+     {
+      if(PositionSelectByTicket(l[k]) || !HistorySelectByPosition(l[k]))
+         continue;
+      double entre=0;
+      double sorti=0;
+      ulong e=0;
+      for(int j=0; j<HistoryDealsTotal(); j++)
+        {
+         ulong d=HistoryDealGetTicket(j);
+         if(HistoryDealGetInteger(d,DEAL_ENTRY)==DEAL_ENTRY_IN)
+           {
+            entre+=HistoryDealGetDouble(d,DEAL_VOLUME);
+            if(e==0)
+               e=d;
+           }
+         else
+            sorti+=HistoryDealGetDouble(d,DEAL_VOLUME);
+        }
+      if(e==0 || sorti<entre-0.000001)
+         continue;
+      if(s!="")
+         s+=",";
+      s+=UnePosition(l[k],HistoryDealGetString(e,DEAL_SYMBOL),HistoryDealGetInteger(e,DEAL_TYPE)==DEAL_TYPE_BUY,entre,HistoryDealGetDouble(e,DEAL_PRICE),HistoryDealGetDouble(e,DEAL_SL),HistoryDealGetDouble(e,DEAL_TP),(datetime)HistoryDealGetInteger(e,DEAL_TIME),true);
+      faits++;
+     }
+   return(s);
+  }
+
+// Photo d'entree. Symbole du plan en M30 : comme le Rejeu, arretee a la derniere bougie cloturee avant l'entree.
+// Autre graphique : seulement si le trade vient de s'ouvrir, sinon la photo montrerait la suite
+void PreparerPosition(string ticket,string symbole,string unite,datetime heure)
+  {
+   if(photoId!="" || posTicket!="")
+      return;
+   int i=-1;
+   for(int j=0; j<ArraySize(noms); j++)
+      if(noms[j]==symbole)
+         i=j;
+   if(i>=0 && unite=="M30")
+     {
+      posTicket=ticket;
+      posI=i;
+      posHeure=heure+Decalage();
+      rejeuAttente=0;
+      return;
+     }
+   if(TimeGMT()-heure>600)
+     {
+      photoId="T"+ticket;
+      EnvoyerErreur("TROP TARD");
+      return;
+     }
+   PreparerPhoto("T"+ticket,symbole,unite,true);
+  }
+
+void ContinuerPosition()
+  {
+   if(photoId!="")
+      return;
+   char image[];
+   int k=iBarShift(noms[posI],PERIOD_M30,posHeure,false);
+   int etat=k<0 ? -1 : PhotoPassee(posI,k+1,image);
+   if(etat==0)
+      return;
+   photoId="T"+posTicket;
+   posTicket="";
+   rejeuAttente=0;
+   if(etat>0)
+      Transmettre("image/png",image);
+   else
+      EnvoyerErreur("Photo impossible");
+   if(rejeuId=="")
+     {
+      if(rejeuGraphique>0)
+         ChartClose(rejeuGraphique);
+      rejeuGraphique=0;
+      rejeuGraphiqueI=-1;
+     }
+  }
+
 // Demande au site les photos qu'il a deja : apres une pause ou un redemarrage, seules les autres partent
 void DemanderDeja()
   {
@@ -1447,52 +1696,16 @@ void EnvoyerRejoue()
       rejeuEtape=3;
       return;
      }
-   int voulu=iBarShift(noms[y.i],PERIOD_M30,y.bougie,false);
-   int premiere=(int)ChartGetInteger(rejeuGraphique,CHART_FIRST_VISIBLE_BAR);
-   int visibles=(int)ChartGetInteger(rejeuGraphique,CHART_VISIBLE_BARS);
-   int parBougie=8; // pixels par bougie a l'echelle 3
-   if(ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)>0)
-      parBougie=(int)MathMax(1,MathRound((double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_PIXELS)/(double)ChartGetInteger(rejeuGraphique,CHART_WIDTH_IN_BARS)));
-   int barres=(int)MathMax(40,MathFloor(800.0/parBougie));
-   // Un graphique large ne peut pas montrer une cassure recente aussi pres du bord gauche
-   int cible=(int)MathMax(voulu+barres-1,visibles-1);
-   rejeuAttente++;
-   if(rejeuAttente<2 || premiere!=cible)
-     {
-      if(rejeuAttente>8)
-        {
-         rejeuRates++;
-         rejeuFait++;
-         rejeuAttente=0;
-         return;
-        }
-      // Deux essais depuis la fin du graphique, puis une correction depuis la position actuelle
-      if(rejeuAttente<=2)
-         ChartNavigate(rejeuGraphique,CHART_END,-(int)MathMax(0,cible-visibles+1));
-      else
-         ChartNavigate(rejeuGraphique,CHART_CURRENT_POS,premiere-cible);
-      ChartRedraw(rejeuGraphique);
-      return;
-     }
-   barres=cible-voulu+1;
-   int largeur=barres*parBougie+200;
    char image[];
-   if(largeur>2400 || !EstCassure(y,voulu) || !CalerEchelle(y.i,voulu,barres))
+   int voulu=iBarShift(noms[y.i],PERIOD_M30,y.bougie,false);
+   int etat=EstCassure(y,voulu) ? PhotoPassee(y.i,voulu,image) : -1;
+   if(etat==0)
+      return;
+   if(etat<0)
      {
       rejeuRates++;
       rejeuFait++;
       rejeuAttente=0;
-      return;
-     }
-   char bmp[];
-   if(!PrendreImage(rejeuGraphique,FICHIER_BMP,largeur,560,ALIGN_LEFT,bmp) || !CouperApres(bmp,(barres-1)*parBougie+parBougie*3/4,image))
-     {
-      if(rejeuAttente>8)
-        {
-         rejeuRates++;
-         rejeuFait++;
-         rejeuAttente=0;
-        }
       return;
      }
    int d=(int)SymbolInfoInteger(noms[y.i],SYMBOL_DIGITS);
@@ -1589,12 +1802,12 @@ bool LirePeriode(string t,ENUM_TIMEFRAMES &p)
    return(true);
   }
 
-void PreparerPhoto(string id,string symbole,string unite)
+void PreparerPhoto(string id,string symbole,string unite,bool libre)
   {
    FinirPhoto();
    photoId=id;
    photoSymbole=symbole;
-   bool connu=false;
+   bool connu=libre;
    for(int j=0; j<ArraySize(noms); j++)
       if(noms[j]==symbole)
          connu=true;
@@ -1691,7 +1904,9 @@ void Transmettre(string type,char &envoi[])
   {
    char recu[];
    string entetes;
-   int code=WebRequest("POST",AdresseSite+"/api/mt5/image","Content-Type: "+type+"\r\nAuthorization: Bearer "+CodeLiaison+"\r\nX-Photo: "+photoId+"\r\n",15000,envoi,recu,entetes);
+   // T suivi du numero : photo d'entree d'une position ; sinon, photo demandee par l'application
+   bool position=(StringSubstr(photoId,0,1)=="T");
+   int code=WebRequest("POST",AdresseSite+(position ? "/api/mt5/position" : "/api/mt5/image"),"Content-Type: "+type+"\r\nAuthorization: Bearer "+CodeLiaison+"\r\n"+(position ? "X-Position: "+StringSubstr(photoId,1,-1) : "X-Photo: "+photoId)+"\r\n",15000,envoi,recu,entetes);
    if(code!=200)
       Print("Journal, photo : le site repond ",IntegerToString(code));
    FinirPhoto();
@@ -1712,11 +1927,11 @@ void FinirPhoto()
   }
 
 
-void Rendre(string id,bool ok,string texte,double lots,double prix,double stop,double objectif,int d,ulong position)
+void Rendre(string id,bool ok,string texte,double lots,double prix,double stop,double objectif,int d,ulong position,double risque=0)
   {
    if(resultats!="")
       resultats+=",";
-   resultats+="{\"id\":\""+Propre(id)+"\",\"ok\":"+(ok ? "true" : "false")+",\"m\":\""+Propre(texte)+"\",\"lots\":"+DoubleToString(lots,2)+",\"prix\":"+DoubleToString(prix,d)+",\"stop\":"+DoubleToString(stop,d)+",\"objectif\":"+DoubleToString(objectif,d)+",\"ticket\":\""+IntegerToString((long)position)+"\"}";
+   resultats+="{\"id\":\""+Propre(id)+"\",\"ok\":"+(ok ? "true" : "false")+",\"m\":\""+Propre(texte)+"\",\"lots\":"+DoubleToString(lots,2)+",\"prix\":"+DoubleToString(prix,d)+",\"stop\":"+DoubleToString(stop,d)+",\"objectif\":"+DoubleToString(objectif,d)+",\"ticket\":\""+IntegerToString((long)position)+"\",\"risque\":"+DoubleToString(risque,2)+"}";
    Print("Journal : ",texte);
   }
 
@@ -1808,7 +2023,7 @@ void Executer(string id,string symbole,bool achat,double stop)
       ulong position=trade.ResultOrder();
       if(HistoryDealSelect(trade.ResultDeal()))
          position=(ulong)HistoryDealGetInteger(trade.ResultDeal(),DEAL_POSITION_ID);
-      Rendre(id,true,"Trade ouvert",trade.ResultVolume(),trade.ResultPrice()>0 ? trade.ResultPrice() : prix,stop,objectif,d,position);
+      Rendre(id,true,"Trade ouvert",trade.ResultVolume(),trade.ResultPrice()>0 ? trade.ResultPrice() : prix,stop,objectif,d,position,-perte*trade.ResultVolume());
      }
    else
       if(code==TRADE_RETCODE_TIMEOUT || code==TRADE_RETCODE_CONNECTION)
@@ -1822,6 +2037,11 @@ void Executer(string id,string symbole,bool achat,double stop)
 //+------------------------------------------------------------------+
 void OnTradeTransaction(const MqlTradeTransaction &trans,const MqlTradeRequest &request,const MqlTradeResult &result)
   {
+   if(trans.type==TRADE_TRANSACTION_DEAL_ADD)
+     {
+      recentesVues=0;
+      dernierEchange=0;
+     }
    if(!GardienActif || trans.type!=TRADE_TRANSACTION_DEAL_ADD || !HistoryDealSelect(trans.deal))
       return;
    if(HistoryDealGetInteger(trans.deal,DEAL_ENTRY)!=DEAL_ENTRY_IN || HistoryDealGetInteger(trans.deal,DEAL_MAGIC)==MAGIQUE)
