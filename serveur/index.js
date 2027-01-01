@@ -254,6 +254,12 @@ async function completer(B, moi, id, x) {
     if (!d.mt5?.auto || d.mt5.complete) throw new Erreur('verrouille', 409);
     d.erreurs = liste(x.erreurs, 15, 40); if (texte(x.com, 5000).trim()) d.com = texte(x.com, 5000).trim(); d.mt5.complete = true;
   }
+  // Trade MT5 ouvert sans stop : la somme risquée peut être donnée une fois, même après la clôture
+  if (x.risque !== undefined) {
+    if (!d.mt5 || d.mt5.risque > 0 || d.risque > 0) throw new Erreur('verrouille', 409);
+    if (!(typeof x.risque === 'number' && x.risque > 0 && x.risque <= 1e12)) throw new Erreur('requete');
+    d.risque = x.risque;
+  }
   if (!await B.prepare('update journal set doc = ? where compte = ? and id = ? and doc = ? returning id').bind(JSON.stringify(d), moi, id, l.doc).first()) throw new Erreur('verrouille', 409);
 }
 
