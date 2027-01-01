@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.32"
+#property version   "2.33"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -118,6 +118,14 @@ int rejeuObjG[3];
 double rejeuObjR[3];
 // Resultats de tous les trades, avec ou sans photo : par symbole, puis par annee
 int rejeuStable=0;
+int rejeuBloque=0;          // passages avec les prix complets mais des indicateurs en retard
+int rejeuEchecs=0;
+int rejeuUtile=0;           // bougies utilisables pour le symbole en cours
+int rejeuCalcul=0;          // bougies calculees par les indicateurs
+int rejeuLues=0;
+datetime rejeuDepart=0;
+bool rejeuPasser=false;     // symbole illisible : on continue avec les autres
+string rejeuIgnores="";
 int rejeuListe=0;           // trades dont le site a dit s'il a deja la photo
 int rejeuPannes=0;
 datetime rejeuReprise=0;    // rien a envoyer avant cette heure
@@ -133,6 +141,29 @@ int rejeuPire=0;            // plus longue suite de pertes
 double rejeuCreux=0;        // plus forte baisse, en fois le risque
 
 //+------------------------------------------------------------------+
+void CreerIndicateurs(int i)
+  {
+   hBandesH4[i]=iBands(noms[i],PERIOD_H4,PeriodeBandes,0,EcartBandes,PRICE_CLOSE);
+   hRsiH4[i]=iRSI(noms[i],PERIOD_H4,PeriodeRSI,PRICE_CLOSE);
+   hBandesM30[i]=iBands(noms[i],PERIOD_M30,PeriodeBandes,0,EcartBandes,PRICE_CLOSE);
+   hRsiM30[i]=iRSI(noms[i],PERIOD_M30,PeriodeRSI,PRICE_CLOSE);
+   hAtr[i]=iATR(noms[i],PERIOD_M30,PeriodeATR);
+   hAtrH4[i]=iATR(noms[i],PERIOD_H4,PeriodeATR);
+  }
+
+// MT5 ne recalcule pas toujours un indicateur quand d'anciens prix arrivent, surtout marche ferme : on en cree de neufs
+void RefaireIndicateurs(int i)
+  {
+   IndicatorRelease(hBandesH4[i]);
+   IndicatorRelease(hRsiH4[i]);
+   IndicatorRelease(hBandesM30[i]);
+   IndicatorRelease(hRsiM30[i]);
+   IndicatorRelease(hAtr[i]);
+   IndicatorRelease(hAtrH4[i]);
+   CreerIndicateurs(i);
+   Print("Journal, rejeu : indicateurs recrees pour ",noms[i]);
+  }
+
 int OnInit()
   {
    int n=StringSplit(Symboles,',',noms);
@@ -153,12 +184,7 @@ int OnInit()
          Alert("Journal : symbole introuvable : "+noms[i]+". Corrigez le parametre Symboles.");
          return(INIT_PARAMETERS_INCORRECT);
         }
-      hBandesH4[i]=iBands(noms[i],PERIOD_H4,PeriodeBandes,0,EcartBandes,PRICE_CLOSE);
-      hRsiH4[i]=iRSI(noms[i],PERIOD_H4,PeriodeRSI,PRICE_CLOSE);
-      hBandesM30[i]=iBands(noms[i],PERIOD_M30,PeriodeBandes,0,EcartBandes,PRICE_CLOSE);
-      hRsiM30[i]=iRSI(noms[i],PERIOD_M30,PeriodeRSI,PRICE_CLOSE);
-      hAtr[i]=iATR(noms[i],PERIOD_M30,PeriodeATR);
-      hAtrH4[i]=iATR(noms[i],PERIOD_H4,PeriodeATR);
+      CreerIndicateurs(i);
      }
    trade.SetExpertMagicNumber(MAGIQUE);
    trade.SetDeviationInPoints(20);
@@ -652,7 +678,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
      }
-   string debut="{\"v\":12,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":13,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"positions\":["+Positions()+"]"+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -772,7 +798,8 @@ void FinirRejeu()
       rejeuObjG[i]=0;
       rejeuObjR[i]=0;
      }
-   rejeuStable=0;
+   SymboleSuivant();
+   rejeuIgnores="";
    rejeuListe=0;
    rejeuPannes=0;
    rejeuReprise=0;
@@ -802,22 +829,53 @@ void ContinuerRejeu()
   {
    if(rejeuEtape==1)
      {
-      if(!HistoriquePret(rejeuK) || !Rejouer(rejeuK))
+      bool pret=HistoriquePret(rejeuK);
+      if(rejeuEtape!=1)
          return;
+      if(pret && !Rejouer(rejeuK))
+        {
+         pret=false;
+         rejeuEchecs++;
+         if(rejeuEchecs==3)
+            RefaireIndicateurs(rejeuK);
+         if(rejeuEchecs>8)
+            rejeuPasser=true;
+        }
+      if(!pret && !rejeuPasser)
+         return;
+      if(!pret)
+        {
+         Print("Journal, rejeu : ",noms[rejeuK]," ignore, ",IntegerToString(rejeuLues)," bougies lues, ",IntegerToString(rejeuCalcul)," calculees");
+         rejeuIgnores+=(rejeuIgnores!="" ? "," : "")+noms[rejeuK];
+        }
       rejeuK++;
-      rejeuVu=0;
-      rejeuStable=0;
-      rejeuAttente=0;
+      SymboleSuivant();
       if(rejeuK<ArraySize(noms))
          return;
       Classer();
       rejeuEtape=(ArraySize(rejoues)>0 ? 2 : 3);
+      if(rejeuEtape==3 && rejeuIgnores!="")
+         rejeuMessage="Historique illisible pour "+rejeuIgnores;
      }
    else if(rejeuEtape==2)
       EnvoyerRejoue();
   }
 
 // MT5 telecharge l'historique peu a peu : on attend qu'il n'avance plus
+void SymboleSuivant()
+  {
+   rejeuVu=0;
+   rejeuStable=0;
+   rejeuAttente=0;
+   rejeuBloque=0;
+   rejeuEchecs=0;
+   rejeuUtile=0;
+   rejeuCalcul=0;
+   rejeuLues=0;
+   rejeuDepart=TimeLocal();
+   rejeuPasser=false;
+  }
+
 bool HistoriquePret(int i)
   {
    datetime t[];
@@ -841,14 +899,38 @@ bool HistoriquePret(int i)
       rejeuStable=0;
    rejeuVu=vu;
    bool complet=((n>=besoin && h>=besoinH4) || (n>0 && h>0 && rejeuStable>=(rejeuMois>24 ? 10 : 3)));
-   bool calcule=(n>0 && h>0 && BarsCalculated(hBandesM30[i])>=n && BarsCalculated(hRsiM30[i])>=n && BarsCalculated(hAtr[i])>=n && BarsCalculated(hBandesH4[i])>=h && BarsCalculated(hRsiH4[i])>=h && BarsCalculated(hAtrH4[i])>=h);
-   if(complet && calcule)
-      return(true);
-   if(rejeuAttente>(rejeuMois>24 && vu>0 ? 400 : 60))
+   int c30=(int)MathMin(BarsCalculated(hBandesM30[i]),MathMin(BarsCalculated(hRsiM30[i]),BarsCalculated(hAtr[i])));
+   int c4=(int)MathMin(BarsCalculated(hBandesH4[i]),MathMin(BarsCalculated(hRsiH4[i]),BarsCalculated(hAtrH4[i])));
+   bool avance=(c30>rejeuCalcul);
+   rejeuLues=(int)MathMax(0,n);
+   rejeuCalcul=(int)MathMax(0,c30);
+   if(complet && c30>=n && c4>=h)
      {
-      rejeuMessage="Historique illisible pour "+noms[i];
-      rejeuEtape=3;
+      rejeuUtile=n;
+      return(true);
      }
+   if(complet && !avance)
+     {
+      rejeuBloque++;
+      if(rejeuBloque%10==0)
+         RefaireIndicateurs(i);
+      // Toujours en retard apres plusieurs essais : on garde la partie deja calculee, la plus recente
+      if(rejeuBloque>=45)
+        {
+         int utile=(int)MathMin(n,c30);
+         int k4=(int)MathMin(h,c4)-30;
+         int k=k4>0 ? iBarShift(noms[i],PERIOD_M30,iTime(noms[i],PERIOD_H4,k4),false) : -1;
+         utile=(int)MathMin(utile,k);
+         if(utile>=2000)
+           {
+            rejeuUtile=utile;
+            return(true);
+           }
+        }
+     }
+   // Delai depasse : les autres symboles passent quand meme
+   if(rejeuAttente>(rejeuMois>24 && vu>0 ? 400 : 60) || TimeLocal()-rejeuDepart>(rejeuMois>24 ? 1800 : 600))
+      rejeuPasser=true;
    return(false);
   }
 
@@ -883,7 +965,7 @@ bool Rejouer(int i)
    MqlRates r[];
    double haut[];
    double bas[];
-   int n=CopyRates(s,PERIOD_M30,0,rejeuMois*22*48+BougiesComparees+20,r);
+   int n=CopyRates(s,PERIOD_M30,0,rejeuUtile,r);
    if(n<BougiesComparees+20 || !Lire(hBandesM30[i],1,n-1,haut) || !Lire(hBandesM30[i],2,n-1,bas))
       return(false);
    double point=SymbolInfoDouble(s,SYMBOL_POINT);
@@ -979,7 +1061,9 @@ bool Rejouer(int i)
       ArrayResize(rejoues,k+1,200);
       rejoues[k]=y;
      }
-   if(iTime(s,PERIOD_M30,0)!=r[n-1].time)
+   // Une nouvelle bougie s'est ouverte pendant le calcul : tout est decale, on recommence
+   datetime derniereBougie[];
+   if(CopyTime(s,PERIOD_M30,0,1,derniereBougie)==1 && derniereBougie[0]!=r[n-1].time)
      {
       ArrayResize(rejoues,avant);
       return(false);
@@ -1819,7 +1903,7 @@ string EtatRejeu()
    for(int i=0; i<ANNEES; i++)
       if(rejeuAnN[i]>0)
          w+=(w!="" ? ",[" : "[")+IntegerToString(2000+i)+","+IntegerToString(rejeuAnN[i])+","+IntegerToString(rejeuAnG[i])+","+DoubleToString(rejeuAnR[i],2)+"]";
-   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"j\":"+(rejeuDemain ? "true" : "false")+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"],\"d\":["+v+"],\"a\":["+w+"],\"p\":["+IntegerToString(rejeuPire)+","+DoubleToString(rejeuCreux,2)+"]}");
+   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"j\":"+(rejeuDemain ? "true" : "false")+",\"b\":["+IntegerToString(rejeuLues)+","+IntegerToString(rejeuMois*22*48+BougiesComparees+20)+","+IntegerToString(rejeuCalcul)+"],\"w\":\""+Propre(rejeuIgnores)+"\",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"],\"d\":["+v+"],\"a\":["+w+"],\"p\":["+IntegerToString(rejeuPire)+","+DoubleToString(rejeuCreux,2)+"]}");
   }
 
 //+------------------------------------------------------------------+
