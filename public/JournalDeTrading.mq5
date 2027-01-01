@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.31"
+#property version   "2.32"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -1249,101 +1249,6 @@ int FondDe(long g)
    return((fond&255)*65536+(fond&65280)+((fond>>16)&255)); // MT5 range les couleurs bleu, vert, rouge
   }
 
-bool LignePleine(int &px[],int l,int h,int y,int fin,int fond)
-  {
-   if(y<0 || y>=h)
-      return(false);
-   int plein=0;
-   for(int x=2; x<fin; x++)
-      if(px[y*l+x]!=fond)
-         plein++;
-   return(plein>=(fin-2)*9/10);
-  }
-
-// Part de la rangee occupee, en %, par cases de 12 pixels
-int Occupation(int &px[],int l,int y,int fin,int fond)
-  {
-   int cases=(fin-2)/12;
-   int prises=0;
-   for(int c=0; c<cases; c++)
-      for(int x=0; x<12; x++)
-         if(px[y*l+2+c*12+x]!=fond)
-           {
-            prises++;
-            break;
-           }
-   return(prises*100/MathMax(1,cases));
-  }
-
-// Retire les niveaux du RSI et des autres indicateurs (30, 50, 70...), pleins ou pointilles. Une ligne de niveau traverse
-// toute la fenetre ; la courbe, elle, n'occupe jamais toute une rangee. Les separations vont par deux et restent.
-void EffacerNiveaux(int &px[],int l,int h,int fin,int fond)
-  {
-   int haut=-1;
-   int bas=-1;
-   for(int y=h/10; y<h-5; y++)
-      if(LignePleine(px,l,h,y,fin,fond))
-        {
-         if(haut<0 && y<h*9/10 && (LignePleine(px,l,h,y+1,fin,fond) || LignePleine(px,l,h,y+2,fin,fond) || LignePleine(px,l,h,y+3,fin,fond)))
-            haut=y;
-         bas=y;
-        }
-   if(haut<0)
-      return; // aucune fenetre d'indicateur
-   if(bas<=haut+20)
-      bas=h-20;
-   for(int y=haut+7; y<bas-6; y++)
-     {
-      bool voisine=false;
-      for(int k=-3; k<=3; k++)
-         if(k!=0 && LignePleine(px,l,h,y+k,fin,fond) && LignePleine(px,l,h,y,fin,fond))
-            voisine=true;
-      if(voisine)
-         continue;
-      // Occupee d'un bout a l'autre, et seule : un histogramme (volumes, MACD) occupe aussi les rangees voisines
-      if(Occupation(px,l,y,fin,fond)<95 || (Occupation(px,l,y-3,fin,fond)>50 && Occupation(px,l,y+3,fin,fond)>50))
-         continue;
-      if(Occupation(px,l,y+3,fin,fond)>90 || Occupation(px,l,y-3,fin,fond)>90)
-         continue;
-      // Couleur la plus presente : celle du niveau
-      int couleur=fond;
-      int mieux=0;
-      for(int x=2; x<fin && mieux<(fin-2)/4; x+=5)
-        {
-         int p=px[y*l+x];
-         if(p==fond)
-            continue;
-         int n=0;
-         for(int z=2; z<fin; z++)
-            if(px[y*l+z]==p)
-               n++;
-         if(n>mieux)
-           {
-            mieux=n;
-            couleur=p;
-           }
-        }
-      for(int x=2; x<fin; x++)
-         if(MemeTeinte(px[y*l+x],couleur))
-            px[y*l+x]=fond;
-     }
-  }
-
-// Meme couleur, plus ou moins sombre
-bool MemeTeinte(int a,int b)
-  {
-   int a1=(a>>16)&255;
-   int a2=(a>>8)&255;
-   int a3=a&255;
-   int b1=(b>>16)&255;
-   int b2=(b>>8)&255;
-   int b3=b&255;
-   int ma=(int)MathMax(a1,MathMax(a2,a3));
-   int mb=(int)MathMax(b1,MathMax(b2,b3));
-   int ecart=ma*mb/10;
-   return(a==b || (MathAbs(a1*mb-b1*ma)<=ecart && MathAbs(a2*mb-b2*ma)<=ecart && MathAbs(a3*mb-b3*ma)<=ecart));
-  }
-
 int BordDroit(int &px[],int l,int h,int debut,int fond)
   {
    for(int x=debut; x<l; x++)
@@ -1358,75 +1263,18 @@ int BordDroit(int &px[],int l,int h,int debut,int fond)
    return(l);
   }
 
-// Photo du graphique tel qu'il est, sans les niveaux des indicateurs
-bool Nettoyer(long g,char &bmp[],char &image[])
-  {
-   int px[];
-   int l=0;
-   int h=0;
-   if(!LirePixels(bmp,px,l,h))
-      return(false);
-   int fond=FondDe(g);
-   int bord=BordDroit(px,l,h,l*3/4,fond);
-   EffacerNiveaux(px,l,h,bord<l ? bord : l*9/10,fond);
-   uchar brut[];
-   ArrayResize(brut,h*(l*3+1));
-   int n=0;
-   for(int y=0; y<h; y++)
-     {
-      brut[n]=0;
-      n++;
-      for(int x=0; x<l; x++)
-        {
-         int c=px[y*l+x];
-         brut[n]=(uchar)((c>>16)&255);
-         brut[n+1]=(uchar)((c>>8)&255);
-         brut[n+2]=(uchar)(c&255);
-         n+=3;
-        }
-     }
-   return(FairePng(brut,l,h,image));
-  }
-
-// Objets horizontaux et reglages du graphique caches le temps de la photo
+// Les lignes horizontales tracees a la main, sur les prix comme sur le RSI, sont cachees le temps de la photo
 string cacheNoms[];
 long cachePeriodes[];
-long cacheReglages[5];
-int ReglageHorizontal(int k)
-  {
-   int r[5]={CHART_SHOW_GRID,CHART_SHOW_BID_LINE,CHART_SHOW_ASK_LINE,CHART_SHOW_LAST_LINE,CHART_SHOW_TRADE_LEVELS};
-   return(r[k]);
-  }
-
-bool Horizontal(long g,string nom)
-  {
-   long type=ObjectGetInteger(g,nom,OBJPROP_TYPE);
-   if(type==OBJ_HLINE || type==OBJ_FIBO || type==OBJ_EXPANSION)
-      return(true);
-   if(type!=OBJ_TREND && type!=OBJ_TRENDBYANGLE && type!=OBJ_ARROWED_LINE)
-      return(false);
-   // Ligne de tendance presque plate : moins de 2 % de la hauteur visible
-   double a=ObjectGetDouble(g,nom,OBJPROP_PRICE,0);
-   double b=ObjectGetDouble(g,nom,OBJPROP_PRICE,1);
-   int f=(int)MathMax(0,ObjectFind(g,nom));
-   double visible=ChartGetDouble(g,CHART_PRICE_MAX,f)-ChartGetDouble(g,CHART_PRICE_MIN,f);
-   return(MathAbs(a-b)<=visible*0.02);
-  }
-
 void CacherLignes(long g)
   {
    ArrayResize(cacheNoms,0);
    ArrayResize(cachePeriodes,0);
-   for(int k=0; k<5; k++)
-     {
-      cacheReglages[k]=ChartGetInteger(g,(ENUM_CHART_PROPERTY_INTEGER)ReglageHorizontal(k));
-      ChartSetInteger(g,(ENUM_CHART_PROPERTY_INTEGER)ReglageHorizontal(k),false);
-     }
    int total=ObjectsTotal(g,-1,-1);
    for(int k=0; k<total; k++)
      {
       string nom=ObjectName(g,k,-1,-1);
-      if(nom=="" || !Horizontal(g,nom))
+      if(nom=="" || ObjectGetInteger(g,nom,OBJPROP_TYPE)!=OBJ_HLINE)
          continue;
       int n=ArraySize(cacheNoms);
       ArrayResize(cacheNoms,n+1);
@@ -1439,8 +1287,6 @@ void CacherLignes(long g)
 
 void RemettreLignes(long g)
   {
-   for(int k=0; k<5; k++)
-      ChartSetInteger(g,(ENUM_CHART_PROPERTY_INTEGER)ReglageHorizontal(k),cacheReglages[k]);
    for(int k=0; k<ArraySize(cacheNoms); k++)
       ObjectSetInteger(g,cacheNoms[k],OBJPROP_TIMEFRAMES,cachePeriodes[k]);
    ArrayResize(cacheNoms,0);
@@ -1459,7 +1305,6 @@ bool CouperApres(char &bmp[],int coupe,char &image[])
       return(false);
    int fond=FondDe(rejeuGraphique);
    int bord=BordDroit(px,l,h,coupe,fond);
-   EffacerNiveaux(px,l,h,bord<l ? bord : coupe,fond);
    // Separation entre les prix et le RSI : derniere ligne pleine avant le bas
    int rsi=0;
    for(int y=h/3; y<h*4/5; y++)
@@ -2069,9 +1914,7 @@ void Photographier(long g)
   {
    char image[];
    Comment(""); // le texte du programme ne doit pas etre sur la photo
-   char bmp[];
-   // Si l'image ne peut pas etre nettoyee, la photo simple est gardee : les lignes tracees y sont deja cachees
-   if(!(PrendreImage(g,FICHIER_BMP,1280,720,ALIGN_RIGHT,bmp) && Nettoyer(g,bmp,image)) && !PrendreImage(g,FICHIER_PHOTO,1280,720,ALIGN_RIGHT,image))
+   if(!PrendreImage(g,FICHIER_PHOTO,1280,720,ALIGN_RIGHT,image))
       EnvoyerErreur("MT5 n'a pas pu photographier le graphique");
    else
       Transmettre("image/png",image);
