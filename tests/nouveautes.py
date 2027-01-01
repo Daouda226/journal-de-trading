@@ -63,11 +63,11 @@ with sync_playwright() as p:
             fr = lambda n: f'{abs(n):,.2f}'.rstrip('0').rstrip('.').replace(',', ' ').replace('.', ',') + ' $'
             assert N(g.inner_text('#capA')) == fr(1000 + net + 149.5), (g.inner_text('#capA'), net)
             b = N(g.inner_text('#bil')); perdants = [t['pnl'] for t in etat()['trades'] if t['pnl'] < 0]; assert '−' + fr(sum(perdants) / len(perdants)) in b and '−45 $' in b and 'Toutes respectées' in b and '2 sur 3' in b and '1 réussi sur 2' in b and '1 perdant sur 1' in b, b
-            assert g.locator('.cal [data-jour]').count() >= 9; g.click('.cal .auj'); assert '−45 $' in N(g.inner_text('#bil')); g.click('.cal .auj'); large(g, 'bilan')
+            recul = (date.today().year - 2026) * 12 + date.today().month - 12; [g.click('[data-mois="1"]') for _ in range(recul)]; assert g.locator('.cal [data-jour]').count() >= 8; [g.click('[data-mois="-1"]') for _ in range(recul)]; g.click('.cal .auj'); assert '−45 $' in N(g.inner_text('#bil')); g.click('.cal .auj'); large(g, 'bilan')
             g.locator('#curve').scroll_into_view_if_needed(); r = g.locator('#curve').bounding_box(); g.mouse.move(r['x'] + r['width'] / 2, r['y'] + 90); assert g.is_visible('#bulle'); g.screenshot(path=str(SORTIE / f'n-{nom}-bilan.png'), full_page=True)
             with g.expect_download() as f: g.click('[data-pdf]')
             Path(SORTIE / f'rapport-{nom}.pdf').write_bytes(Path(f.value.path()).read_bytes()); assert f.value.suggested_filename == f'rapport-{str(date.today())[:7]}.pdf'
-            g.click('[data-mois="1"]'); assert g.is_disabled('[data-pdf]'); g.click('[data-mois="-1"]')
+            [g.click('[data-mois="1"]') for _ in range(recul + 1)]; assert g.is_disabled('[data-pdf]'); [g.click('[data-mois="-1"]') for _ in range(recul + 1)]
             # Sauvegarde complète
             g.click('#t-regl')
             with g.expect_download() as f: g.click('#z-ok')

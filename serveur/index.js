@@ -154,11 +154,12 @@ async function ajouterPhoto(env, moi, grande, petite) {
   } catch (e) { await env.PHOTOS.delete(moi + '/' + id).catch(() => {}); throw e }
   return id;
 }
-// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (500 photos au plus par rejeu, pour rester sous les 1 000 écritures KV gratuites par jour)
+// Photo d'un trade rejoué : une seule copie, sans la limite de 100 photos par jour (500 par jour : Cloudflare offre 1 000 écritures KV par jour, le reste sert aux photos des vrais trades)
 async function ajouterRejouee(env, moi, o) {
   const B = env.BASE; if (extension(o) !== 'png' || o.length > 600000) throw new Erreur('image');
   const { limiteMo } = await lireStockage(B), u = await B.prepare('select coalesce(sum(octets), 0) as o from photos where compte = ?').bind(moi).first();
   if (u.o + o.length > limiteMo * 1e6) throw new Erreur('quota_compte', 413);
+  if (!await compter(B, `rejeu:${moi}:` + new Date().toISOString().slice(0, 10), 500, Date.now() + 2 * 864e5)) throw new Erreur('rejeu_jour', 429);
   const id = randomUUID() + '.png';
   await env.PHOTOS.put(moi + '/' + id, o).catch(e => { console.error(e); throw new Erreur('stockage_plein', 507) });
   await B.prepare("insert into photos (compte, id, octets, lieu, ref) values (?, ?, ?, 'petite', null)").bind(moi, id, o.length).run();
@@ -202,7 +203,7 @@ function trade(t) {
     fin: t.resu !== 'ouvert' && t.fin || null, photo2: t.resu !== 'ouvert' && t.photo2 || null, erreurs: t.resu === 'ouvert' ? [] : liste(t.erreurs, 15, 40),
     conditions: t.conditions && Number.isInteger(t.conditions.n) && t.conditions.n > 0 ? { n: Math.min(10, t.conditions.n), manque: liste(t.conditions.manque, 10, 80) } : null,
     // Trade passé par MetaTrader 5, relu d'une sauvegarde. Un trade existant garde ce que le serveur a noté.
-    ...(t.rejeu && typeof t.rejeu === 'object' ? { rejeu: { r: nombre(t.rejeu.r), sortie: nombre(t.rejeu.sortie) } } : {}),
+    ...(t.rejeu && typeof t.rejeu === 'object' ? { rejeu: { r: nombre(t.rejeu.r), sortie: nombre(t.rejeu.sortie), lots: nombre(t.rejeu.lots) } } : {}),
     ...(t.mt5 && typeof t.mt5 === 'object' ? { mt5: { demo: t.mt5.demo === true, auto: t.mt5.auto === true, complete: true, monnaie: texte(t.mt5.monnaie, 8), lots: nombre(t.mt5.lots), prix: nombre(t.mt5.prix), stop: nombre(t.mt5.stop), objectif: nombre(t.mt5.objectif) } } : {}),
   };
 }
@@ -259,6 +260,7 @@ async function api(req, env, url, fond) {
   // Programme MetaTrader 5 : identifié par son code de liaison, sans cookie
   if (m === 'POST' && quoi === 'mt5' && id === 'echange') { await preparer(B); return mt5.echanger(req, B, fond) }
   if (m === 'POST' && quoi === 'mt5' && id === 'image') { await preparer(B); return mt5.recevoirPhoto(req, B) }
+  if (m === 'POST' && quoi === 'mt5' && id === 'rejoue' && sous === 'liste') { await preparer(B); return mt5.dejaRejoues(req, B) }
   if (m === 'POST' && quoi === 'mt5' && id === 'rejoue') { await preparer(B); return mt5.recevoirRejoue(req, B, (c, o) => ajouterRejouee(env, c, o)) }
   // Refuse les écritures venant d'un autre site
   if (m !== 'GET' && req.headers.get('Origin') !== url.origin) throw new Erreur('requete', 403);

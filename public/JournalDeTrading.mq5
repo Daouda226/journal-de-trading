@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.00"
+#property version   "2.10"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -71,7 +71,8 @@ int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
 
 // Rejeu du passe : les signaux du plan retrouves dans l'historique des prix
-#define REJEU_MAX 500 // photos ; les resultats comptent tous les trades
+#define REJEU_MAX 3000   // photos ; les resultats comptent tous les trades
+#define REJEU_JOUR 500   // photos que le site accepte par jour
 #define ANNEES 60     // a partir de 2000
 struct Rejoue
   {
@@ -86,6 +87,7 @@ struct Rejoue
    double            fin;
    double            gain;     // en nombre de fois le risque
    string            mesures;
+   bool              deja;     // photo deja dans le journal
   };
 Rejoue rejoues[];
 string rejeuId="";
@@ -106,6 +108,10 @@ int rejeuObjG[3];
 double rejeuObjR[3];
 // Resultats de tous les trades, avec ou sans photo : par symbole, puis par annee
 int rejeuStable=0;
+int rejeuListe=0;           // trades dont le site a dit s'il a deja la photo
+int rejeuPannes=0;
+datetime rejeuReprise=0;    // rien a envoyer avant cette heure
+bool rejeuDemain=false;     // limite du jour atteinte
 int rejeuDevN[];
 int rejeuDevG[];
 double rejeuDevR[];
@@ -175,7 +181,7 @@ void OnTimer()
    if(rejeuId!="")
       ContinuerRejeu();
    // Hors des horaires du plan, un echange toutes les 6 secondes suffit
-   if(!DansHoraires() && rejeuId=="" && resultats=="" && TimeLocal()-dernierEchange<6)
+   if(!DansHoraires() && (rejeuId=="" || rejeuDemain) && resultats=="" && TimeLocal()-dernierEchange<6)
       return;
    Echanger();
    Afficher();
@@ -633,7 +639,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+"}";
      }
-   string debut="{\"v\":9,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":10,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+EtatRejeu()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -740,6 +746,10 @@ void FinirRejeu()
       rejeuObjR[i]=0;
      }
    rejeuStable=0;
+   rejeuListe=0;
+   rejeuPannes=0;
+   rejeuReprise=0;
+   rejeuDemain=false;
    rejeuPire=0;
    rejeuCreux=0;
    ArrayResize(rejeuDevN,ArraySize(noms));
@@ -935,6 +945,7 @@ bool Rejouer(int i)
         }
       f[8]++;
       libre=y.sortie;
+      y.deja=false;
       y.mesures=Mesures(i,achat,d30,d4,r[x].high-r[x].low,MathAbs(r[x].close-r[x].open));
       int k=ArraySize(rejoues);
       ArrayResize(rejoues,k+1,200);
@@ -1050,12 +1061,14 @@ void Classer()
       n=REJEU_MAX;
       ArrayResize(rejoues,n);
      }
-   // Photos rangees par symbole : le graphique n'est ouvert qu'une fois pour chacun
+   // Un paquet par jour, du plus recent au plus ancien. Dans un paquet, les photos sont rangees par symbole :
+   // le graphique n'est ouvert qu'une fois pour chacun
    for(int a=1; a<n; a++)
      {
       Rejoue y=rejoues[a];
+      int debut=a-a%REJEU_JOUR;
       int b=a-1;
-      while(b>=0 && rejoues[b].i>y.i)
+      while(b>=debut && rejoues[b].i>y.i)
         {
          rejoues[b+1]=rejoues[b];
          b--;
@@ -1320,9 +1333,63 @@ bool FairePng(uchar &brut[],int l,int h,char &image[])
    return(true);
   }
 
+// Demande au site les photos qu'il a deja : apres une pause ou un redemarrage, seules les autres partent
+void DemanderDeja()
+  {
+   int fin=(int)MathMin(ArraySize(rejoues),rejeuListe+500);
+   string liste="";
+   for(int a=rejeuListe; a<fin; a++)
+      liste+=noms[rejoues[a].i]+"|"+(rejoues[a].achat ? "achat" : "vente")+"|"+IntegerToString((long)rejoues[a].entree-DecalagePasse(rejoues[a].entree))+"\n";
+   char envoi[];
+   char recu[];
+   string entetes;
+   int taille=StringToCharArray(liste,envoi,0,WHOLE_ARRAY,CP_UTF8);
+   if(taille>0)
+      ArrayResize(envoi,taille-1);
+   int code=WebRequest("POST",AdresseSite+"/api/mt5/rejoue/liste","Content-Type: text/plain\r\nAuthorization: Bearer "+CodeLiaison+"\r\nX-Rejeu: "+rejeuId+"\r\n",15000,envoi,recu,entetes);
+   string r=CharArrayToString(recu,0,WHOLE_ARRAY,CP_UTF8);
+   if(code==410)
+     {
+      FinirRejeu();
+      return;
+     }
+   if(code!=200 || StringLen(r)<fin-rejeuListe)
+     {
+      Patienter(code);
+      return;
+     }
+   for(int a=rejeuListe; a<fin; a++)
+      rejoues[a].deja=(StringSubstr(r,a-rejeuListe,1)=="1");
+   rejeuListe=fin;
+   rejeuPannes=0;
+  }
+
+// Site ou Internet en panne : de nouveaux essais toutes les deux minutes pendant une heure
+void Patienter(int code)
+  {
+   Print("Journal, rejeu : le site repond ",IntegerToString(code));
+   rejeuPannes++;
+   rejeuAttente=0;
+   rejeuReprise=TimeGMT()+120;
+   if(rejeuPannes>30)
+     {
+      rejeuMessage="Le site ne recoit plus les photos";
+      rejeuEtape=3;
+     }
+  }
+
 // Une vraie photo de MT5 par passage. Elle part d'une bougie passee et s'arrete a la cassure.
 void EnvoyerRejoue()
   {
+   if(TimeGMT()<rejeuReprise)
+      return;
+   if(rejeuListe<ArraySize(rejoues))
+     {
+      DemanderDeja();
+      return;
+     }
+   while(rejeuFait<ArraySize(rejoues) && rejoues[rejeuFait].deja)
+      rejeuFait++;
    if(rejeuFait>=ArraySize(rejoues))
      {
       rejeuEtape=3;
@@ -1385,6 +1452,11 @@ void EnvoyerRejoue()
      }
    int d=(int)SymbolInfoInteger(noms[y.i],SYMBOL_DIGITS);
    string trade=noms[y.i]+"|"+(y.achat ? "achat" : "vente")+"|"+IntegerToString((long)y.entree-DecalagePasse(y.entree))+"|"+IntegerToString((long)y.sortie-DecalagePasse(y.sortie))+"|"+DoubleToString(y.prix,d)+"|"+DoubleToString(y.stop,d)+"|"+DoubleToString(y.objectif,d)+"|"+DoubleToString(y.fin,d)+"|"+DoubleToString(y.gain,3)+"|"+y.mesures;
+   // Perte d'un lot entier au stop et tailles permises : le site calcule le vrai lot et le vrai montant
+   double perte=0;
+   if(!OrderCalcProfit((y.achat ? ORDER_TYPE_BUY : ORDER_TYPE_SELL),noms[y.i],1.0,y.prix,y.stop,perte) || perte>=0)
+      perte=0;
+   trade+="|"+DoubleToString(-perte,2)+"|"+DoubleToString(SymbolInfoDouble(noms[y.i],SYMBOL_VOLUME_STEP),4)+"|"+DoubleToString(SymbolInfoDouble(noms[y.i],SYMBOL_VOLUME_MIN),4)+"|"+DoubleToString(SymbolInfoDouble(noms[y.i],SYMBOL_VOLUME_MAX),2);
    char recu[];
    string entetes;
    int code=WebRequest("POST",AdresseSite+"/api/mt5/rejoue","Content-Type: image/png\r\nAuthorization: Bearer "+CodeLiaison+"\r\nX-Rejeu: "+rejeuId+"\r\nX-Trade: "+trade+"\r\n",15000,image,recu,entetes);
@@ -1393,16 +1465,25 @@ void EnvoyerRejoue()
       FinirRejeu();
       return;
      }
-   if(code!=200)
+   if(code==429)
      {
-      Print("Journal, rejeu : le site repond ",IntegerToString(code));
-      if(rejeuAttente>8)
-        {
-         rejeuMessage="Le site ne recoit plus les photos";
-         rejeuEtape=3;
-        }
+      // Limite du jour : nouvel essai a minuit GMT, ou toutes les 30 minutes si l'horloge du Mac est decalee
+      datetime t=TimeGMT();
+      rejeuDemain=true;
+      rejeuReprise=(datetime)MathMin((double)(t-t%86400+86460),(double)(t+1800));
+      rejeuAttente=0;
+      ChartClose(rejeuGraphique);
+      rejeuGraphique=0;
+      rejeuGraphiqueI=-1;
       return;
      }
+   if(code!=200)
+     {
+      Patienter(code);
+      return;
+     }
+   rejeuPannes=0;
+   rejeuDemain=false;
    rejeuFait++;
    rejeuAttente=0;
   }
@@ -1428,7 +1509,7 @@ string EtatRejeu()
    for(int i=0; i<ANNEES; i++)
       if(rejeuAnN[i]>0)
          w+=(w!="" ? ",[" : "[")+IntegerToString(2000+i)+","+IntegerToString(rejeuAnN[i])+","+IntegerToString(rejeuAnG[i])+","+DoubleToString(rejeuAnR[i],2)+"]";
-   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"],\"d\":["+v+"],\"a\":["+w+"],\"p\":["+IntegerToString(rejeuPire)+","+DoubleToString(rejeuCreux,2)+"]}");
+   return(",\"rejeu\":{\"id\":\""+rejeuId+"\",\"e\":"+IntegerToString(rejeuEtape)+",\"k\":"+IntegerToString(rejeuK)+",\"fait\":"+IntegerToString(rejeuFait)+",\"total\":"+IntegerToString(ArraySize(rejoues))+",\"rates\":"+IntegerToString(rejeuRates)+",\"j\":"+(rejeuDemain ? "true" : "false")+",\"m\":\""+Propre(rejeuMessage)+"\",\"f\":["+f+"],\"o\":["+o+"],\"d\":["+v+"],\"a\":["+w+"],\"p\":["+IntegerToString(rejeuPire)+","+DoubleToString(rejeuCreux,2)+"]}");
   }
 
 //+------------------------------------------------------------------+
