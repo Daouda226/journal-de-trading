@@ -209,11 +209,15 @@ $('bCmp').onclick=async()=>{
     sig=String(r.description||'').slice(0,700);
     const seen=new Set();let m=(Array.isArray(r.semblables)?r.semblables:[]).filter(x=>x&&Number.isInteger(x.i)&&cand[x.i]&&Number.isFinite(+x.score)&&!seen.has(x.i)&&seen.add(x.i)).map(x=>({t:cand[x.i],s:Math.max(0,Math.min(100,Math.round(+x.score)))})).sort((a,b)=>b.s-a.s);
     // Deuxième regard, image contre image, sur les plus proches
-    const top=m.slice(0,8).filter(x=>x.t.photo);
-    for(let d=0;d<top.length;d+=imgMax-1){
-      const lot=top.slice(d,d+imgMax-1);st(`Vérification visuelle des plus proches, ${Math.min(d+lot.length,top.length)} sur ${top.length}…`);let v;
-      try{v=(await B.analyse('verifier',[img,...lot.map(x=>x.t.photo)],[],c.signal)).comparaisons}catch(e){if(!d||e?.code==='arret')throw e;break} // le premier lot suffit pour un avis
-      if(Array.isArray(v))for(const y of v){const x=lot[y?.n-1];if(x&&Number.isFinite(+y.score)){x.s=Math.max(0,Math.min(100,Math.round(+y.score)));}}
+    // 16 photos au plus, par lots, deux lots à la fois
+    const top=m.filter(x=>x.t.photo).slice(0,16),lots=[];for(let d=0;d<top.length;d+=imgMax-1)lots.push(top.slice(d,d+imgMax-1));
+    for(let d=0,vues=0;d<lots.length;d+=2){
+      const deux=lots.slice(d,d+2);vues+=deux.flat().length;st(`Vérification visuelle des plus proches, ${vues} sur ${top.length}…`);
+      const rep=await Promise.allSettled(deux.map(lot=>B.analyse('verifier',[img,...lot.map(x=>x.t.photo)],[],c.signal))),rates=rep.filter(x=>x.status==='rejected');
+      for(const x of rates)if(x.reason?.code==='arret')throw x.reason;
+      if(!d&&rates.length===rep.length)throw rates[0].reason; // un lot vérifié suffit pour un avis
+      rep.forEach((x,n)=>{const v=x.value?.comparaisons;if(Array.isArray(v))for(const y of v){const z=deux[n][y?.n-1];if(z&&Number.isFinite(+y.score))z.s=Math.max(0,Math.min(100,Math.round(+y.score)))}});
+      if(rates.length)break;
     }
     if(me!==run)return;
     verdict(m.sort((a,b)=>b.s-a.s),cand);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));

@@ -54,7 +54,7 @@ Tout se règle dans l'application, onglet **Réglages** :
 2. Touchez le lien affiché pour créer une clé API, puis collez-la.
 3. Touchez **Tester la clé**, choisissez le modèle, puis **Enregistrer**.
 
-**Décision** : la similitude est calculée à partir de cinq critères notés par l'IA. L'avis n'est « Conforme » ou « À éviter » que si le taux de réussite dépasse nettement le seuil, marge d'erreur comprise ; sinon il est « Pas concluant ». Le seuil est le taux à dépasser pour gagner, d'après vos gains et pertes moyens. `node tests/decision.mjs` mesure les erreurs de cette règle.
+**Décision** : la similitude est calculée à partir de cinq critères notés par l'IA sur les 16 photos les plus proches. L'avis n'est « Conforme » ou « À éviter » que si le taux de réussite dépasse nettement le seuil, marge d'erreur comprise ; sinon il est « Pas concluant ». Le seuil est le taux à dépasser pour gagner, d'après vos gains et pertes moyens. `node tests/decision.mjs` mesure les erreurs de cette règle.
 
 Vous pouvez y changer aussi la limite d'appels par jour et vos règles de décision. Avec l'offre gratuite de Gemini, Google peut utiliser vos images pour améliorer ses produits : masquez vos informations personnelles.
 
