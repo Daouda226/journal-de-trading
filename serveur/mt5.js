@@ -194,6 +194,8 @@ async function suivreRejeu(B, compte, x) {
 }
 
 // Appelé par le programme MT5, toutes les 3 secondes pendant les horaires du plan
+// Un lot : v, valeur d'un mouvement de 1 au prix p ; min, pas et max en lots
+const unLot = l => { const [v, p, min, pas, max] = String(l ?? '').split('|').map(Number), x = { v, p, min, pas, max }; return Object.values(x).every(y => y > 0 && y < 1e12) ? x : null };
 export async function echanger(req, B, fond) {
   const reponse = texteBrut, l = await parCode(req, B);
   if (!l) return reponse('REFUS', 401);
@@ -203,7 +205,7 @@ export async function echanger(req, B, fond) {
   const ancien = l.etat ? JSON.parse(l.etat) : {};
   const etat = { tz: ancien.tz || 0, auto: x.v >= 12, depuis: x.v >= 12 ? ancien.depuis || t : 0, photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, mes: x.v >= 11, labo: x.v >= 17, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
-    symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv), ca: criteres(String(s.ca ?? '').split('|'), true, t / 1000), cv: criteres(String(s.cv ?? '').split('|'), false, t / 1000) })) };
+    symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv), ca: criteres(String(s.ca ?? '').split('|'), true, t / 1000), cv: criteres(String(s.cv ?? '').split('|'), false, t / 1000), lot: unLot(s.l) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
   // Le plan vient d'être respecté sur un marché : une notification par bougie de 30 minutes
   const avant = l.etat ? JSON.parse(l.etat).symboles : [], plein = '1'.repeat(REGLES);

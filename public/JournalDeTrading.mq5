@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.60"
+#property version   "2.70"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -690,6 +690,16 @@ string Annonces()
    return(annonces);
   }
 
+// Pour calculer une taille : valeur d'un lot quand le prix bouge de 1, prix de ce calcul, puis tailles permises
+string UnLot(string s,double prix)
+  {
+   double vers=prix*0.99;
+   double perte=0;
+   if(prix<=0 || !OrderCalcProfit(ORDER_TYPE_BUY,s,1.0,prix,vers,perte) || perte>=0)
+      return("");
+   return(DoubleToString(-perte/(prix-vers),6)+"|"+DoubleToString(vers,8)+"|"+DoubleToString(SymbolInfoDouble(s,SYMBOL_VOLUME_MIN),4)+"|"+DoubleToString(SymbolInfoDouble(s,SYMBOL_VOLUME_STEP),4)+"|"+DoubleToString(SymbolInfoDouble(s,SYMBOL_VOLUME_MAX),2));
+  }
+
 string Etat()
   {
    string s="";
@@ -701,9 +711,9 @@ string Etat()
       int d=(int)SymbolInfoInteger(noms[i],SYMBOL_DIGITS);
       if(s!="")
          s+=",";
-      s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
+      s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\",\"l\":\""+UnLot(noms[i],k.bid)+"\"}";
      }
-   string debut="{\"v\":17,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":18,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"positions\":["+Positions()+"]"+EtatRejeu()+EtatLabo()+",\"resultats\":["+resultats+"]}");
   }
 

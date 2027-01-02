@@ -62,5 +62,17 @@ window.Criteres = (() => {
     const de = f => bilan(l.filter((_, k) => f(2016 + (k >> 1), k % 2))), a = de(y => y < 2023), b = de(y => y > 2022);
     return { examen: a, recent: b, total: de(() => true), achats: de((y, v) => !v), ventes: de((y, v) => v), annees: l.map((_, k) => 2016 + (k >> 1)).filter((y, k) => !(k % 2)).map(y => [y, de(x => x === y)]).filter(x => x[1].n), verdict: a.n < 100 || b.n < 50 ? 'peu' : a.z > 1.645 && b.m > 0 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
   }
-  return { jugerNuit, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
+  // Taille d'une position. inverse : la devise du compte est la première de la paire (USD/CHF), un mouvement vaut alors plus quand le prix baisse
+  function taille({ achat, prix, stop, objectif, somme, lot, inverse }) {
+    const d = achat ? prix - stop : stop - prix, un = p => lot.v * (inverse ? lot.p / p : 1); if (!(d > 0)) return { erreur: 'stop' };
+    const g = objectif ? (achat ? objectif - prix : prix - objectif) : null; if (g !== null && !(g > 0)) return { erreur: 'objectif' };
+    const perte = d * un(stop), n = Math.floor(Math.min(somme / perte, lot.max) / lot.pas + 1e-9), lots = +(n * lot.pas).toFixed(6), petit = lots < lot.min, l = petit ? lot.min : lots;
+    return { lots: l, petit, limite: somme / perte > lot.max, perte: l * perte, gain: g === null ? null : l * g * un(objectif), ratio: g === null ? null : g * un(objectif) / perte, distance: d };
+  }
+  // Sans MT5 : lot standard, 100 000 unités ou 100 onces d'or. Compte en dollars seulement
+  function lotStandard(n) {
+    const t = { min: .01, pas: .01, max: 1000 }; if (n === 'XAU/USD') return { v: 100, p: 1, ...t };
+    return /^(EUR|GBP|AUD|NZD)\/USD$/.test(n) ? { v: 1e5, p: 1, ...t } : /^USD\/[A-Z]{3}$/.test(n) ? { v: 1e5, p: 1, ...t } : null;
+  }
+  return { taille, lotStandard, jugerNuit, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
 })();

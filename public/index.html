@@ -34,12 +34,12 @@ nav{display:flex;gap:4px}
 nav button{border:0;border-radius:6px 6px 0 0;background:transparent;color:#fff;padding-inline:14px}
 nav button[aria-current=true]{background:var(--bg);color:var(--ink)}
 header :focus-visible{outline-color:#fff}
-@media(max-width:560px){#kpi{grid-template-columns:repeat(2,minmax(0,1fr))}nav{gap:1px}nav button{flex:1 1 auto;padding-inline:2px;font-size:14px;white-space:nowrap}}
+@media(max-width:560px){#kpi{grid-template-columns:repeat(2,minmax(0,1fr))}nav{gap:1px}nav button{flex:1 1 auto;padding-inline:2px;font-size:14px;white-space:nowrap}}@media(max-width:385px){nav button{font-size:12.5px;padding-inline:1px}}
 #note{padding-block:12px;background:var(--soft)}
 </style>
 <header><div class="w"><div class="top"><h1>Journal de trading</h1><button id="bInst" hidden>Installer</button><button id="bOut" hidden>Déconnexion</button></div><div id="tete" hidden>
 <div id="kpi"><div><b id="k1">–</b><span>trades clôturés</span></div><div><b id="k2">–</b><span>réussis</span></div><div><b id="k3">–</b><span>résultat net</span></div><div><b id="k4">–</b><span>en cours</span></div></div>
-<nav><button id="t-trader" data-tab="trader" aria-current="true">Trader</button><button id="t-trade" data-tab="trade">Mes trades</button><button id="t-histo" data-tab="histo">Historique</button><button id="t-bilan" data-tab="bilan">Bilan</button><button id="t-regl" data-tab="regl">Réglages</button></nav></div><div id="vide" style="height:22px"></div></div></header>
+<nav><button id="t-trader" data-tab="trader" aria-current="true">Trader</button><button id="t-trade" data-tab="trade">Mes trades</button><button id="t-taille" data-tab="taille">Taille</button><button id="t-histo" data-tab="histo">Historique</button><button id="t-bilan" data-tab="bilan">Bilan</button><button id="t-regl" data-tab="regl">Réglages</button></nav></div><div id="vide" style="height:22px"></div></div></header>
 <div id="note" role="status"><div class="w" id="noteT">Ouverture…</div></div>
 
 <style>
@@ -52,7 +52,7 @@ section{padding-block:26px 56px}
 .drop.on{border-color:var(--link)}.drop img{display:block;width:100%;max-height:520px;object-fit:contain}
 .drop div{padding:24px;max-width:36ch}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
-.pile{max-width:680px;margin-inline:auto}.pile>h2{text-align:center}
+#p-taille .duo label:first-child:nth-last-child(2){grid-column:auto}#q-res .gros{font-size:40px;font-weight:700;line-height:1.15}#q-res dl{display:grid;grid-template-columns:1fr auto;gap:8px 16px;margin:14px 0 0}#q-res dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.pile{max-width:680px;margin-inline:auto}.pile>h2{text-align:center}
 .bloc{margin-top:24px;padding-top:22px;border-top:1px solid var(--line)}.pile>h2+.bloc{margin-top:18px;padding-top:0;border-top:0}
 .pile .photoBtns button{flex:1 1 0}.fin{margin-top:6px;padding-top:18px;border-top:1px solid var(--line)}.fin button{flex:1 1 200px}
 @media(max-width:560px){.pile .duo{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pile .duo label:first-child{grid-column:1/-1}}
@@ -65,7 +65,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;paddi
 .puces>div{display:flex;flex-wrap:wrap;gap:8px}.puces label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;font-weight:400;cursor:pointer;overflow-wrap:anywhere}
 .puces label:has(:checked){border-color:var(--link);background:var(--soft)}.puces input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--link)}
 #conds>div{display:grid}#cloture>label{margin-bottom:14px}#prev2{display:block;width:100%;max-height:260px;object-fit:contain;background:var(--soft);border-radius:6px;margin-top:6px}
-#signal{margin-bottom:22px;padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--link)}#signal b{display:block;font-size:19px}#signal p+b{margin-top:14px}#signal button{margin-top:10px}#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b,#newsA b{display:block;font-size:19px}
+#signal{margin-block:22px;padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--link)}#signal b{display:block;font-size:19px}#signal p+b{margin-top:14px}#signal button{margin-top:10px}#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b,#newsA b{display:block;font-size:19px}
 #news{margin-bottom:22px}#newsA:not(:empty){padding:14px 18px;border-radius:8px;background:#a92716;color:#fff;margin-bottom:10px}#newsD{padding:4px 18px;border-radius:8px;background:var(--soft)}#newsD[open]{padding-bottom:14px}#newsD summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}#newsD summary::before{content:'▸';margin-right:8px}#newsD[open] summary::before{content:'▾'}#newsD a,#n-aide a{color:var(--link)}#newsD .passe{opacity:.6}
 #mt{border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:22px}#conds{margin-bottom:22px}#conds legend{font-size:17px}#mt h2{font-size:20px}#prepT{padding:12px 14px;border-radius:6px;background:var(--soft)}#vGo{width:100%;min-height:48px}#mtC.reel{background:#a92716;color:#fff}#mtT{width:100%;max-width:560px;border-collapse:collapse;margin-top:12px}#mtT th,#mtT td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center;font-weight:400}#mtT th:first-child,#mtT td:first-child{text-align:start}#mtT thead th{font-size:14px;font-weight:600}#mtT .oui{color:var(--win);font-weight:700}#mtT .non{color:var(--loss)}
 #mtO button{flex:1 1 140px;max-width:280px;min-height:54px;font-size:18px;color:#fff;border-color:transparent}#mtA{background:#08704f}#mtV{background:#a92716}#x-code{overflow-wrap:anywhere;user-select:all;background:var(--bg);padding:10px;border-radius:6px;display:block;margin-top:10px}#x-bloc ol{padding-left:20px;margin:12px 0 0}#x-bloc a{color:var(--link)}
@@ -144,6 +144,13 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <div class="full row fin"><button class="main" id="bSave" disabled>Enregistrer le trade</button><button type="button" id="bCancel" hidden>Annuler la modification</button></div>
 <p class="full mute" id="fMsg" role="status"></p>
 </form></div></section>
+<section id="p-taille" hidden><div class="pile"><h2>Taille de la position</h2>
+<div class="bloc"><p class="mute" id="q-etat" role="status"></p>
+<div class="duo"><label>Devise<select id="q-actif"></select></label><label>Sens du trade<select id="q-sens"><option value="achat">Achat</option><option value="vente">Vente</option></select></label></div>
+<div class="duo"><label>Prix d’entrée<input id="q-prix" inputmode="decimal" autocomplete="off"></label><label>Prix du stop<input id="q-stop" inputmode="decimal" placeholder="Obligatoire" autocomplete="off"></label><label>Objectif (facultatif)<input id="q-obj" inputmode="decimal" autocomplete="off"></label></div>
+<button type="button" id="q-mt" style="margin-top:8px" hidden>Reprendre le prix de MT5</button>
+<div class="duo"><label>Capital<input id="q-cap" inputmode="decimal" autocomplete="off"></label><label>Risque<input id="q-risk" inputmode="decimal" value="2" autocomplete="off"></label><label>Risque en<select id="q-unite"><option value="pc">% du capital</option><option value="somme">Somme</option></select></label></div></div>
+<div class="bloc" id="q-res" role="status" aria-live="polite"></div></div></section>
 
 <style>
 .tools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:10px;margin-top:16px;align-items:end}
@@ -233,7 +240,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <label>Erreurs à suivre, une par ligne (15 au plus)<textarea id="d-err" rows="6"></textarea></label>
 <section class="row full" style="padding-block:0;margin:0;align-items:center"><button class="main" id="d-ok" disabled>Enregistrer</button><span class="mute" id="d-msg" role="status"></span></section></form></div>
 <div class="rules" id="x-bloc"><h3>MetaTrader 5</h3><p class="mute">Vos trades s’inscrivent seuls dans le journal avec leur photo, même ouverts à la main dans MT5, puis se clôturent avec leur résultat. Acheter et vendre depuis l’application, seulement quand votre plan est respecté. MT5 doit rester ouvert sur un ordinateur. Votre mot de passe de courtier n’est jamais demandé.</p>
-<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 2.60 suit votre plan révisé et sait rejouer le passé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
+<ol><li>Téléchargez le <a href="JournalDeTrading.mq5" download>programme pour MT5</a> et installez-le. La version 2.70 suit votre plan révisé et sait rejouer le passé.</li><li>Créez un code de liaison ici et collez-le dans le programme.</li><li>Réglez votre risque dans le programme. Il refuse les comptes réels tant que vous ne l’autorisez pas.</li></ol>
 <section class="row" style="padding-block:0"><button class="main" id="x-lier">Créer un code de liaison</button><button id="x-copier" hidden>Copier le code</button><button id="x-delier" hidden>Couper la liaison</button></section><code id="x-code" hidden></code><p class="mute" id="x-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules" id="rj-bloc" hidden><h3>Rejeu du passé</h3><p class="mute">MT5 retrouve les signaux de votre plan dans les vrais prix passés de votre courtier. Chaque trade entre dans le journal avec la photo du graphique au moment de l’entrée. Ces trades servent à la comparaison, jamais à votre Bilan ni à votre capital.</p>
 <label id="rj-l" style="max-width:260px">Période<select id="rj-mois"><option value="3">3 derniers mois</option><option value="6">6 derniers mois</option><option value="12" selected>12 derniers mois</option><option value="24">24 derniers mois</option><option value="60">5 dernières années</option><option value="120">10 dernières années</option></select></label>
@@ -273,8 +280,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=64"></script>
-<script src="fichiers.js?v=64"></script>
-<script src="criteres.js?v=64"></script>
-<script src="app.js?v=64"></script>
+<script src="backend.js?v=65"></script>
+<script src="fichiers.js?v=65"></script>
+<script src="criteres.js?v=65"></script>
+<script src="app.js?v=65"></script>
 </body></html>

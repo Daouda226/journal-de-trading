@@ -1,7 +1,7 @@
 {
 const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const F=['actif','sens','ut','date','resu','pnl','risque','com'], RES={ouvert:'En cours',gagne:'Réussi',perdu:'Perdant',neutre:'Neutre'};
-const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trader','trade','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
+const B=window.Backend,imgMax=5,CLE='journal:',ONGLETS=['trader','trade','taille','histo','bilan','regl'],NOM={gemini:'Gemini',claude:'Claude'};
 let ia=null,moi=null;
 let enLigne=false,uid=null,trades=[],rejoues=[],loaded=false,rules={sim:60,n:5,win:55,dev:'$'},edit=null,photo=null,photoId=null,photo2=null,photo2Id=null,mouv=[],base=[],attente=[],envoi=false,vPhoto=null,vUrl='',prep=null,sig='',avis=null,shown=40,ctl=null,run=0,saving=false,prevUrl='';
 const num=v=>{const n=parseFloat(String(v??'').replace(/[\s\u202f]/g,'').replace(',','.'));return Number.isFinite(n)?n:null};
@@ -45,7 +45,7 @@ const poser=(i,v)=>{if(i==='date')dater(v);else if(i==='actif')listerDevises(v==
 const finirAutre=()=>{const v=classer($('autre').value);if($('actif').value==='autre'&&v){$('autre').value='';listerDevises(v);gate()}};
 const stats=a=>{const g=a.filter(t=>t.resu==='gagne').length,p=a.filter(t=>t.resu==='perdu').length,v=a.filter(t=>typeof t.pnl==='number');return{g,p,n:g+p,rate:g+p?Math.round(g/(g+p)*100):null,sum:v.reduce((s,t)=>s+t.pnl,0),nv:v.length}};
 
-function tab(n){for(const x of ONGLETS){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if(n==='trader'&&mt?.lie)chargerMt();if(n==='bilan')drawBilan();if(n==='regl'){voirNotif();voirIA();voirMoi();voirComptes()}}
+function tab(n){for(const x of ONGLETS){$('p-'+x).hidden=x!==n;$('t-'+x).setAttribute('aria-current',x===n)}if((n==='trader'||n==='taille')&&mt?.lie)chargerMt();if(n==='taille')voirTaille();if(n==='bilan')drawBilan();if(n==='regl'){voirNotif();voirIA();voirMoi();voirComptes()}}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 
 // Photo
@@ -556,6 +556,32 @@ const ERRMT={mt5_ancien:'MT5 suit encore votre ancien plan. Installez le nouveau
 const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('conds',mesConds(),[]);
 $('conds').addEventListener('change',()=>voirMt());
 async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;const n0=mt?.suivis,p0=mt?.photos;const r0=mt?.rejeu;mt=x;mtLe=Date.now();if(REJ(r0)&&(!REJ(x.rejeu)||x.rejeu.fait>=(rejeuLu||0)+10)){rejeuLu=x.rejeu?.fait;charger()}if(n0!==undefined&&(n0!==x.suivis||p0!==x.photos))charger();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
+// Taille de la position. Le prix et le capital suivent MT5 tant que vous ne les changez pas
+let qPrix=false,qCap=false;
+function voirTaille(){
+  if($('p-taille').hidden)return;if(!$('q-actif').options.length)remplirDevises('q-actif',$('vActif').value||mt?.etat?.symboles[0]?.n||'EUR/USD',false);
+  const n=$('q-actif').value,achat=$('q-sens').value==='achat',e=mt?.etat,vif=!!mt?.connecte&&enLigne&&Date.now()-mtLe<15000,s=e?.symboles.find(x=>x.n===n),m=e?.monnaie||'USD',lot=s?.lot||(m==='USD'?Criteres.lotStandard(n):null),F=x=>x.toLocaleString('fr-FR',{maximumFractionDigits:2}),dec=s?.d??(n==='XAU/USD'?2:/JPY/.test(n)?3:5);
+  if(!qPrix)$('q-prix').value=vif&&s?prixMt(achat?s.ask:s.bid,s.d):'';if(!qCap&&e?.solde>0)$('q-cap').value=String(e.solde).replace('.',',');
+  $('q-mt').hidden=!(qPrix&&vif&&s);$('q-unite').options[1].textContent='Somme en '+m;
+  $('q-etat').textContent=vif&&s?.lot?'Prix, capital et valeur du lot donnés par MT5.':vif&&s?'Valeur du lot approximative : installez le nouveau programme MT5 pour l’avoir exacte.':vif?`${n} n’est pas suivi par MT5 : saisissez le prix. Valeur du lot approximative.`:s?.lot?'MT5 n’est pas connecté : saisissez le prix. Capital et valeur du lot datent de la dernière connexion.':'MT5 n’est pas connecté : saisissez le prix et le capital. Calcul approximatif, pour un lot standard.';
+  const prix=num($('q-prix').value),stop=num($('q-stop').value),obj=num($('q-obj').value),cap=num($('q-cap').value),r=num($('q-risk').value),pc=$('q-unite').value==='pc',somme=pc?cap*r/100:r,part=cap>0?somme/cap*100:null,dit=t=>{$('q-res').innerHTML=t};
+  if(!n)return dit('<p class="mute">Choisissez la devise pour voir la taille.</p>');
+  const faux=t=>dit(`<p class="loss">${t}</p>`);
+  if(!lot)return faux(`Calcul impossible pour ${esc(n)} sans MT5 : ajoutez ce symbole dans le programme.`);
+  if($('q-obj').value.trim()&&!(obj>0))return faux('L’objectif n’est pas un prix valable.');
+  if(!(prix>0&&stop>0&&r>0&&(!pc||cap>0)))return dit('<p class="mute">Indiquez '+[!(prix>0)&&'le prix d’entrée',!(stop>0)&&'le stop',pc&&!(cap>0)&&'le capital',!(r>0)&&'le risque'].filter(Boolean).join(', ')+' pour voir la taille.</p>');
+  const x=Criteres.taille({achat,prix,stop,objectif:obj||0,somme,lot,inverse:n.startsWith(m+'/')});
+  if(x.erreur==='stop')return faux(`Pour ${achat?'un achat, le stop doit être sous':'une vente, le stop doit être au-dessus du'} ${achat?'le ':''}prix d’entrée.`);
+  if(x.erreur)return faux(`Pour ${achat?'un achat, l’objectif doit être au-dessus du':'une vente, l’objectif doit être sous le'} prix d’entrée.`);
+  const pip=/^[A-Z]{3}\/[A-Z]{3}$/.test(n)&&!/^(X|BTC|ETH)/.test(n)?F(x.distance/(/JPY/.test(n)?.01:.0001))+' pips':prixMt(x.distance,dec),pt=v=>cap>0?` (${F(v/cap*100)} %)`:'';
+  if(x.petit)return faux(`Ne prenez pas ce trade avec ce stop : la plus petite taille, ${F(x.lots)} lot, ferait perdre ${sommeMt(x.perte,m)}${pt(x.perte)}. Votre limite est de ${sommeMt(somme,m)}.`);
+  dit(`<p class="mute">Taille à prendre</p><p class="gros">${x.lots.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:4})} lot${x.lots>=2?'s':''}</p>${part>2.0001?`<p class="loss" style="margin-top:8px">Attention : vous risquez ${F(part)} % de votre capital. La limite de votre plan est de 2 %.</p>`:''}${x.limite?'<p class="loss" style="margin-top:8px">C’est la taille maximale acceptée par le courtier.</p>':''}<dl><dt>Perte si le stop est touché</dt><dd>${sommeMt(x.perte,m)}${pt(x.perte)}</dd><dt>Distance du stop</dt><dd>${pip}</dd>${x.gain!==null?`<dt>Gain à l’objectif</dt><dd>${sommeMt(x.gain,m)}</dd><dt>Gain pour 1 risqué</dt><dd>${F(x.ratio)}</dd>`:''}</dl><p class="mute" style="margin-top:12px">Taille arrondie vers le bas. Hors commission, swap et glissement du prix.</p>`);
+}
+for(const i of['q-stop','q-obj','q-risk'])$(i).oninput=voirTaille;
+$('q-prix').oninput=()=>{qPrix=!!$('q-prix').value.trim();voirTaille()};$('q-cap').oninput=()=>{qCap=true;voirTaille()};$('q-cap').onblur=()=>{qCap=!!$('q-cap').value.trim();voirTaille()};
+$('q-actif').onchange=()=>{qPrix=false;$('q-stop').value=$('q-obj').value='';voirTaille()};$('q-sens').onchange=()=>{$('q-stop').value=$('q-obj').value='';voirTaille()};
+$('q-unite').onchange=()=>{const c=num($('q-cap').value),r=num($('q-risk').value),x=$('q-unite').value==='pc';$('q-risk').value=c>0&&r>0?String(Math.round((x?r/c*100:c*r/100)*100)/100).replace('.',','):x?'2':'';voirTaille()};
+$('q-mt').onclick=()=>{qPrix=false;voirTaille()};
 // Signaux du plan : affichés dans tous les onglets pendant une heure, même si MT5 se ferme entre-temps
 function voirSignal(){
   const age=Date.now()-mtLe,l=uid?(mt?.signaux||[]).filter(x=>x.reste>age):[],e=$('signal'),h=x=>new Date(x).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
@@ -565,7 +591,7 @@ function voirSignal(){
 $('signal').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const{n,sens}=b.dataset;tab('trader');if(!vPhoto&&!ctl){const s=mt?.etat?.symboles.find(x=>x.n===n);if(s)[...$('mtS').children].find(x=>x.dataset.s===s.s)?.click();if($('vSens').value!==sens){$('vSens').value=sens;$('vSens').dispatchEvent(new Event('change',{bubbles:true}))}}$('mt').scrollIntoView({block:'start'})};
 setInterval(voirSignal,5000);
 function voirMt(){
-  voirSignal();nomCapture();voirAidePhoto();voirRejeu();
+  voirSignal();voirTaille();nomCapture();voirAidePhoto();voirRejeu();
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
   $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':!e.plan?'MT5 suit encore votre ancien plan. Installez le nouveau programme : les ordres sont bloqués en attendant.':e.blocage?'Ordres bloqués : '+e.blocage+'.':e.pause?'Ordres bloqués : '+e.pause+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;
@@ -641,7 +667,7 @@ $('mtO').onclick=async e=>{
     if(mtId)setTimeout(()=>{if(mtId===id){mtId='';mtEnvoi=false;voirMt()}},75000)}
   voirMt();
 };
-setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&!saving&&(!$('p-trader').hidden||$('phot').open||!$('p-regl').hidden||Date.now()-mtLe>1e4))chargerMt()},3000); // ailleurs, toutes les 10 secondes : un trade ouvert dans MT5 apparaît seul
+setInterval(()=>{if(uid&&mt?.lie&&!document.hidden&&!saving&&(!$('p-trader').hidden||!$('p-taille').hidden||$('phot').open||!$('p-regl').hidden||Date.now()-mtLe>1e4))chargerMt()},3000); // ailleurs, toutes les 10 secondes : un trade ouvert dans MT5 apparaît seul
 $('x-lier').onclick=async()=>{
   if(mt?.lie&&!deuxFois($('x-lier'),'Remplacer l’ancien code'))return;
   try{const c=(await B.lierMt5()).code;$('x-code').textContent=c;$('x-code').hidden=$('x-copier').hidden=false;$('x-msg').textContent='Collez ce code dans CodeLiaison, dans MT5. Il ne sera plus affiché. Ne le partagez avec personne : il permet de se faire passer pour votre MT5.';await chargerMt()}catch{$('x-msg').textContent='Échec. Réessayez.'}
@@ -877,7 +903,7 @@ async function ouvrir(id){
 }
 function quitter(){
   vPhoto=null;  try{for(const k of Object.keys(localStorage))if(k.startsWith(CLE))localStorage.removeItem(k);sessionStorage.removeItem(CLE+'brouillon')}catch{}
-  const reste=attente.length;uid=null;$('phot').close();news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];rejoues=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();viderTrader();listerV('');$('vSens').value='achat';$('vUt').value='M30';showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
+  const reste=attente.length;uid=null;qPrix=qCap=false;for(const i of['q-prix','q-stop','q-obj','q-cap'])$(i).value='';$('q-risk').value='2';$('q-unite').value='pc';$('q-actif').innerHTML='';$('phot').close();news=null;newsLe=0;voirNews();mt=null;mtEnvoi=false;mtId=mtDit=mtSym='';$('mtP').value=$('mtM').textContent=$('x-code').textContent=$('x-msg').textContent='';$('x-code').hidden=$('x-copier').hidden=true;voirMt();$('n-cle').value=$('n-msg').textContent='';trades=[];rejoues=[];base=[];mouv=[];attente=[];calRecul=0;calJour='';for(const u of vues.values())URL.revokeObjectURL(u);vues.clear();rules={sim:60,n:5,win:55,dev:'$'};loaded=enLigne=false;ia=moi=null;$('ia-cle').value='';$('a-bloc').hidden=$('s-bloc').hidden=true;$('s-form').reset();$('s-msg').textContent='';$('a-liste').innerHTML=$('a-msg').textContent=$('a-code').textContent=$('c-msg').textContent='';$('c-form').reset();for(const k in modeles)delete modeles[k];clearForm();viderTrader();listerV('');$('vSens').value='achat';$('vUt').value='M30';showDiscipline();$('z-msg').textContent=$('d-msg').textContent=$('mvMsg').textContent='';draw();accueil();
   if(reste)$('inMsg').textContent=`${reste} trade${reste>1?'s attendent':' attend'} sur cet appareil : reconnectez-vous avec Internet pour l${reste>1?'es':'’'}${reste>1?' ':''}envoyer.`;
 }
 // Comptes
