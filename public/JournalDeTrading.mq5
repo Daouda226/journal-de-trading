@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.41"
+#property version   "2.50"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -72,7 +72,10 @@ int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
 
 // Laboratoire : d'autres signaux d'entree, testes sur dix ans, sans photo
-#define LABO_IDEES 10
+#define LABO_IDEES 11       // la derniere : suivi de tendance en journalier
+#define TEND_VARIANTES 12   // 3 durees x 2 stops x 2 filtres
+#define TEND_JOURS 6500     // environ 25 ans
+#define TEND_CONTROLE 2016
 #define LABO_CASES 60       // idees x 3 objectifs x 2 periodes
 #define LABO_CONTROLE 2023  // annees de controle : a partir de celle-ci
 struct Serie
@@ -104,6 +107,11 @@ int laboN[LABO_CASES];
 int laboG[LABO_CASES];
 double laboS[LABO_CASES];
 double laboC[LABO_CASES];   // somme des carres
+// Suivi de tendance : symbole x variante x periode
+int tendN[];
+int tendG[];
+double tendS[];
+double tendC[];
 
 // Trades ouverts a la main dans MT5, a inscrire dans le journal
 ulong vus[];                // positions que le site connait deja
@@ -715,7 +723,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
      }
-   string debut="{\"v\":15,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":16,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"positions\":["+Positions()+"]"+EtatRejeu()+EtatLabo()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -922,6 +930,18 @@ void LancerLabo(string id)
       laboG[k]=0;
       laboS[k]=0;
       laboC[k]=0;
+     }
+   int cases=ArraySize(noms)*TEND_VARIANTES*2;
+   ArrayResize(tendN,cases);
+   ArrayResize(tendG,cases);
+   ArrayResize(tendS,cases);
+   ArrayResize(tendC,cases);
+   for(int k=0; k<cases; k++)
+     {
+      tendN[k]=0;
+      tendG[k]=0;
+      tendS[k]=0;
+      tendC[k]=0;
      }
    Print("Journal, laboratoire : debut");
   }
@@ -1217,6 +1237,119 @@ void TesterIdee(string nom,int idee,Serie &s,Serie &g)
      }
   }
 
+// Swap d'une nuit, en ecart de prix, d'apres les conditions actuelles du courtier. Negatif : a payer
+double SwapNuit(string s,bool achat,double prix)
+  {
+   double v=SymbolInfoDouble(s,achat ? SYMBOL_SWAP_LONG : SYMBOL_SWAP_SHORT);
+   long mode=SymbolInfoInteger(s,SYMBOL_SWAP_MODE);
+   double contrat=SymbolInfoDouble(s,SYMBOL_TRADE_CONTRACT_SIZE);
+   double pas=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_SIZE);
+   double valeur=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_VALUE);
+   if(mode==SYMBOL_SWAP_MODE_POINTS)
+      return(v*SymbolInfoDouble(s,SYMBOL_POINT));
+   if(mode==SYMBOL_SWAP_MODE_INTEREST_CURRENT || mode==SYMBOL_SWAP_MODE_INTEREST_OPEN)
+      return(prix*v/100.0/360.0);
+   if(mode==SYMBOL_SWAP_MODE_CURRENCY_DEPOSIT && valeur>0)
+      return(v/valeur*pas);
+   if((mode==SYMBOL_SWAP_MODE_CURRENCY_SYMBOL || mode==SYMBOL_SWAP_MODE_CURRENCY_MARGIN) && contrat>0)
+      return(v*prix/contrat);
+   return(0);
+  }
+
+// Suivi de tendance en journalier : entree quand la cloture depasse l'extreme des n jours precedents, stop en ATR,
+// sortie quand elle depasse l'extreme oppose des m jours precedents. Pas d'objectif, positions gardees le week-end
+void TesterTendance(string nom,int place,Serie &s)
+  {
+   int entrees[3]={20,55,100};
+   int sorties[3]={10,20,50};
+   double point=SymbolInfoDouble(nom,SYMBOL_POINT);
+   double longue[]; // moyenne des 200 derniers jours
+   ArrayResize(longue,s.n);
+   double somme=0;
+   for(int x=0; x<s.n; x++)
+     {
+      somme+=s.r[x].close;
+      if(x>=200)
+         somme-=s.r[x-200].close;
+      longue[x]=x>=199 ? somme/200 : 0;
+     }
+   for(int v=0; v<TEND_VARIANTES; v++)
+     {
+      int n=entrees[v/4];
+      int m=sorties[v/4];
+      double fois=(v/2)%2==0 ? 2.0 : 3.0;
+      bool filtre=(v%2==1);
+      int x=201;
+      while(x<s.n-1)
+        {
+         double c=s.r[x].close;
+         double haut=s.r[x-1].high;
+         double bas=s.r[x-1].low;
+         for(int j=2; j<=n; j++)
+           {
+            haut=MathMax(haut,s.r[x-j].high);
+            bas=MathMin(bas,s.r[x-j].low);
+           }
+         bool achat=(c>haut);
+         if((!achat && c>=bas) || s.atr[x]<=0 || (filtre && (achat ? c<=longue[x] : c>=longue[x])))
+           {
+            x++;
+            continue;
+           }
+         int e=x+1;
+         double spread=s.r[e].spread*point;
+         double prix=achat ? s.r[e].open+spread : s.r[e].open;
+         double risque=fois*s.atr[x];
+         double stop=achat ? prix-risque : prix+risque;
+         double fin=0;
+         int fini=-1;
+         for(int j=e; j<s.n && fini<0; j++)
+           {
+            double ecart=achat ? 0 : s.r[j].spread*point;
+            double o=s.r[j].open+ecart;
+            if(j>e && (achat ? o<=stop : o>=stop))
+              {
+               fin=o;
+               fini=j;
+              }
+            else if(achat ? s.r[j].low<=stop : s.r[j].high+ecart>=stop)
+              {
+               fin=stop;
+               fini=j;
+              }
+            else if(j==s.n-1)
+              {
+               // Encore ouvert : compte au dernier prix
+               fin=s.r[j].close+ecart;
+               fini=j;
+              }
+            else
+              {
+               double limite=achat ? s.r[j-1].low : s.r[j-1].high;
+               for(int q=2; q<=m; q++)
+                  limite=achat ? MathMin(limite,s.r[j-q].low) : MathMax(limite,s.r[j-q].high);
+               if(achat ? s.r[j].close<limite : s.r[j].close>limite)
+                 {
+                  fini=j+1;
+                  fin=s.r[fini].open+(achat ? 0 : s.r[fini].spread*point);
+                 }
+              }
+           }
+         double nuits=(double)(s.r[fini].time-s.r[e].time)/86400.0; // le triple swap compte le week-end
+         double gain=((achat ? fin-prix : prix-fin)+nuits*SwapNuit(nom,achat,prix))/risque;
+         MqlDateTime d;
+         TimeToStruct(s.r[e].time,d);
+         int k=(place*TEND_VARIANTES+v)*2+(d.year>=TEND_CONTROLE ? 1 : 0);
+         tendN[k]++;
+         if(gain>0)
+            tendG[k]++;
+         tendS[k]+=gain;
+         tendC[k]+=gain*gain;
+         x=(int)MathMax(fini,x+1);
+        }
+     }
+  }
+
 void PreparerPlan(Serie &s,Serie &g)
   {
    ArrayResize(laboPlan,s.n);
@@ -1235,10 +1368,10 @@ void ContinuerLabo()
      {
       // Les prix arrivent par morceaux : on attend qu'ils ne bougent plus
       datetime t[];
-      int vu=(int)MathMax(0,CopyTime(s,PERIOD_M30,0,b30,t))+(int)MathMax(0,CopyTime(s,PERIOD_M15,0,jours*96,t))+(int)MathMax(0,CopyTime(s,PERIOD_H1,0,jours*24,t))+(int)MathMax(0,CopyTime(s,PERIOD_H4,0,jours*6+60,t))+(int)MathMax(0,CopyTime(s,PERIOD_D1,0,jours,t));
+      int vu=(int)MathMax(0,CopyTime(s,PERIOD_M30,0,b30,t))+(int)MathMax(0,CopyTime(s,PERIOD_M15,0,jours*96,t))+(int)MathMax(0,CopyTime(s,PERIOD_H1,0,jours*24,t))+(int)MathMax(0,CopyTime(s,PERIOD_H4,0,jours*6+60,t))+(int)MathMax(0,CopyTime(s,PERIOD_D1,0,TEND_JOURS,t));
       laboStable=(vu==laboVu) ? laboStable+1 : 0;
       laboVu=vu;
-      bool pret=(laboStable>=5 && ChargerSerie(s,PERIOD_M30,1800,b30,lab30) && ChargerSerie(s,PERIOD_M15,900,jours*96,lab15) && ChargerSerie(s,PERIOD_H1,3600,jours*24,lab60) && ChargerSerie(s,PERIOD_H4,14400,jours*6+60,lab240) && ChargerSerie(s,PERIOD_D1,86400,jours,labJour));
+      bool pret=(laboStable>=5 && ChargerSerie(s,PERIOD_M30,1800,b30,lab30) && ChargerSerie(s,PERIOD_M15,900,jours*96,lab15) && ChargerSerie(s,PERIOD_H1,3600,jours*24,lab60) && ChargerSerie(s,PERIOD_H4,14400,jours*6+60,lab240) && ChargerSerie(s,PERIOD_D1,86400,TEND_JOURS,labJour));
       if(!pret)
         {
          if(TimeLocal()-laboDepart<=900)
@@ -1257,6 +1390,8 @@ void ContinuerLabo()
          TesterIdee(s,4,lab60,lab240);
       else if(laboI==5)
          TesterIdee(s,5,lab240,labJour);
+      else if(laboI==10)
+         TesterTendance(s,laboK,labJour);
       else if(laboI>=6)
         {
          if(laboI==6)
@@ -1289,7 +1424,11 @@ string EtatLabo()
    if(laboEtape==3)
       for(int k=0; k<LABO_CASES; k++)
          s+=(k>0 ? ",[" : "[")+IntegerToString(laboN[k])+","+IntegerToString(laboG[k])+","+DoubleToString(laboS[k],2)+","+DoubleToString(laboC[k],2)+"]";
-   return(",\"labo\":{\"id\":\""+laboId+"\",\"e\":"+IntegerToString(laboEtape)+",\"k\":"+IntegerToString(laboK)+",\"i\":"+IntegerToString(laboI)+",\"w\":\""+Propre(laboIgnores)+"\",\"r\":["+s+"]}");
+   string v="";
+   if(laboEtape==3)
+      for(int k=0; k<ArraySize(tendN) && k<192; k++)
+         v+=(k>0 ? ",[" : "[")+IntegerToString(tendN[k])+","+IntegerToString(tendG[k])+","+DoubleToString(tendS[k],2)+","+DoubleToString(tendC[k],2)+"]";
+   return(",\"labo\":{\"id\":\""+laboId+"\",\"e\":"+IntegerToString(laboEtape)+",\"k\":"+IntegerToString(laboK)+",\"i\":"+IntegerToString(laboI)+",\"w\":\""+Propre(laboIgnores)+"\",\"r\":["+s+"],\"t\":["+v+"]}");
   }
 
 void SymboleSuivant()

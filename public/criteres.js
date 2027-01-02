@@ -63,5 +63,14 @@ window.Criteres = (() => {
       return { idee: i, objectif: 1 + o / 2, choix: a, controle: b, verdict: a.n < 50 || b.n < 30 ? 'peu' : a.z > 1.645 && b.z > 1.645 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
     });
   }
-  return { jugerLabo, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
+  // Suivi de tendance : la variante est choisie avant 2016, jugée depuis 2016. La majorité des autres variantes doit gagner aussi,
+  // sinon le bon résultat tient à un réglage précis. Cases : symbole x 12 variantes x 2 périodes
+  const DUREES = [[20, 10], [55, 20], [100, 50]], variante = v => ({ entree: DUREES[v >> 2][0], sortie: DUREES[v >> 2][1], stop: (v >> 1) % 2 ? 3 : 2, filtre: v % 2 === 1 });
+  function jugerTendance(l, frais) {
+    const S = l.length / 24, bilan = a => { const [n, g, s, q] = a.reduce((x, y) => x.map((z, i) => z + y[i]), [0, 0, 0, 0]), m = n ? s / n - frais : 0, v = n > 1 ? Math.max(0, (q - s * s / n) / (n - 1)) : 0; return { n, g, net: s - n * frais, m, z: v > 0 ? m / Math.sqrt(v / n) : 0 } };
+    const c = (v, p, s) => bilan(Array.from({ length: S }, (_, i) => i).filter(i => s === undefined || i === s).map(i => l[(i * 12 + v) * 2 + p])), V = Array.from({ length: 12 }, (_, v) => v);
+    const v = [...V].sort((a, b) => c(b, 0).z - c(a, 0).z)[0], a = c(v, 0), b = c(v, 1), gagnent = V.filter(v => c(v, 1).m > 0).length;
+    return { ...variante(v), choix: a, controle: b, gagnent, symboles: Array.from({ length: S }, (_, i) => [c(v, 0, i), c(v, 1, i)]), verdict: a.n < 50 || b.n < 50 ? 'peu' : a.z > 1.645 && b.z > 1.645 && gagnent >= 9 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
+  }
+  return { jugerTendance, jugerLabo, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
 })();
