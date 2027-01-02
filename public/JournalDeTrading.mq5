@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.50"
+#property version   "2.51"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -112,6 +112,7 @@ int tendN[];
 int tendG[];
 double tendS[];
 double tendC[];
+double tendW[];              // part du swap dans la somme
 
 // Trades ouverts a la main dans MT5, a inscrire dans le journal
 ulong vus[];                // positions que le site connait deja
@@ -936,12 +937,14 @@ void LancerLabo(string id)
    ArrayResize(tendG,cases);
    ArrayResize(tendS,cases);
    ArrayResize(tendC,cases);
+   ArrayResize(tendW,cases);
    for(int k=0; k<cases; k++)
      {
       tendN[k]=0;
       tendG[k]=0;
       tendS[k]=0;
       tendC[k]=0;
+      tendW[k]=0;
      }
    Print("Journal, laboratoire : debut");
   }
@@ -1237,20 +1240,22 @@ void TesterIdee(string nom,int idee,Serie &s,Serie &g)
      }
   }
 
-// Swap d'une nuit, en ecart de prix, d'apres les conditions actuelles du courtier. Negatif : a payer
-double SwapNuit(string s,bool achat,double prix)
+// Swap d'une nuit, en ecart de prix, d'apres les conditions actuelles du courtier. Negatif : a payer.
+// Un swap en points vaut pour le prix d'aujourd'hui : il est ramene au prix de l'epoque (l'or valait bien moins cher)
+double SwapNuit(string s,bool achat,double prix,double actuel)
   {
+   double part=actuel>0 ? prix/actuel : 1;
    double v=SymbolInfoDouble(s,achat ? SYMBOL_SWAP_LONG : SYMBOL_SWAP_SHORT);
    long mode=SymbolInfoInteger(s,SYMBOL_SWAP_MODE);
    double contrat=SymbolInfoDouble(s,SYMBOL_TRADE_CONTRACT_SIZE);
    double pas=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_SIZE);
    double valeur=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_VALUE);
    if(mode==SYMBOL_SWAP_MODE_POINTS)
-      return(v*SymbolInfoDouble(s,SYMBOL_POINT));
+      return(v*SymbolInfoDouble(s,SYMBOL_POINT)*part);
    if(mode==SYMBOL_SWAP_MODE_INTEREST_CURRENT || mode==SYMBOL_SWAP_MODE_INTEREST_OPEN)
       return(prix*v/100.0/360.0);
    if(mode==SYMBOL_SWAP_MODE_CURRENCY_DEPOSIT && valeur>0)
-      return(v/valeur*pas);
+      return(v/valeur*pas*part);
    if((mode==SYMBOL_SWAP_MODE_CURRENCY_SYMBOL || mode==SYMBOL_SWAP_MODE_CURRENCY_MARGIN) && contrat>0)
       return(v*prix/contrat);
    return(0);
@@ -1336,7 +1341,8 @@ void TesterTendance(string nom,int place,Serie &s)
               }
            }
          double nuits=(double)(s.r[fini].time-s.r[e].time)/86400.0; // le triple swap compte le week-end
-         double gain=((achat ? fin-prix : prix-fin)+nuits*SwapNuit(nom,achat,prix))/risque;
+         double swap=nuits*SwapNuit(nom,achat,prix,s.r[s.n-1].close)/risque;
+         double gain=(achat ? fin-prix : prix-fin)/risque+swap;
          MqlDateTime d;
          TimeToStruct(s.r[e].time,d);
          int k=(place*TEND_VARIANTES+v)*2+(d.year>=TEND_CONTROLE ? 1 : 0);
@@ -1345,6 +1351,7 @@ void TesterTendance(string nom,int place,Serie &s)
             tendG[k]++;
          tendS[k]+=gain;
          tendC[k]+=gain*gain;
+         tendW[k]+=swap;
          x=(int)MathMax(fini,x+1);
         }
      }
@@ -1427,7 +1434,7 @@ string EtatLabo()
    string v="";
    if(laboEtape==3)
       for(int k=0; k<ArraySize(tendN) && k<192; k++)
-         v+=(k>0 ? ",[" : "[")+IntegerToString(tendN[k])+","+IntegerToString(tendG[k])+","+DoubleToString(tendS[k],2)+","+DoubleToString(tendC[k],2)+"]";
+         v+=(k>0 ? ",[" : "[")+IntegerToString(tendN[k])+","+IntegerToString(tendG[k])+","+DoubleToString(tendS[k],2)+","+DoubleToString(tendC[k],2)+","+DoubleToString(tendW[k],2)+"]";
    return(",\"labo\":{\"id\":\""+laboId+"\",\"e\":"+IntegerToString(laboEtape)+",\"k\":"+IntegerToString(laboK)+",\"i\":"+IntegerToString(laboI)+",\"w\":\""+Propre(laboIgnores)+"\",\"r\":["+s+"],\"t\":["+v+"]}");
   }
 

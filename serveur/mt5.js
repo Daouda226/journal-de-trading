@@ -102,7 +102,7 @@ async function suivreLabo(B, compte, x) {
   const d = await lireLabo(B, compte), en = d && ['attente', 'cours'].includes(d.statut), r = x.labo && typeof x.labo === 'object' ? x.labo : null, id = texte(r?.id, 40), ent = v => Number.isInteger(v) && v >= 0 ? Math.min(v, 1e6) : 0;
   if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'LABOFIN|' + id : null;
   if (!en) return null; if (!r) return 'LABO|' + d.id;
-  const fini = r.e === 3 && Array.isArray(r.r) && [36, 60].includes(r.r.length), n = { ...d, statut: fini ? 'fini' : 'cours', k: ent(r.k), i: ent(r.i), ignores: texte(r.w, 200).split(',').filter(Boolean).slice(0, 20).map(devise), resultats: fini ? r.r.map(caseLabo) : [], tendance: fini && Array.isArray(r.t) && r.t.length && r.t.length % 24 === 0 && r.t.length <= 192 ? r.t.map(caseLabo) : [], symboles: fini ? (x.symboles || []).slice(0, 8).map(s => devise(texte(s?.s, 30))) : [] };
+  const fini = r.e === 3 && Array.isArray(r.r) && [36, 60].includes(r.r.length), n = { ...d, statut: fini ? 'fini' : 'cours', k: ent(r.k), i: ent(r.i), ignores: texte(r.w, 200).split(',').filter(Boolean).slice(0, 20).map(devise), resultats: fini ? r.r.map(caseLabo) : [], tendance: fini && Array.isArray(r.t) && r.t.length && r.t.length % 24 === 0 && r.t.length <= 192 ? r.t.map(c => [...caseLabo(c), c?.length > 4 ? nombre(c[4]) : null]) : [], symboles: fini ? (x.symboles || []).slice(0, 8).map(s => devise(texte(s?.s, 30))) : [] };
   if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare("update preferences set doc = ?3 where compte = ?1 and cle = 'labo' and json_extract(doc, '$.id') = ?2").bind(compte, d.id, JSON.stringify(n)).run();
   return null;
 }
