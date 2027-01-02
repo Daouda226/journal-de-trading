@@ -65,7 +65,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;paddi
 .puces>div{display:flex;flex-wrap:wrap;gap:8px}.puces label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;font-weight:400;cursor:pointer;overflow-wrap:anywhere}
 .puces label:has(:checked){border-color:var(--link);background:var(--soft)}.puces input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--link)}
 #conds>div{display:grid}#cloture>label{margin-bottom:14px}#prev2{display:block;width:100%;max-height:260px;object-fit:contain;background:var(--soft);border-radius:6px;margin-top:6px}
-#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b,#newsA b{display:block;font-size:19px}
+#signal{margin-bottom:22px;padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--link)}#signal b{display:block;font-size:19px}#signal p+b{margin-top:14px}#signal button{margin-top:10px}#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b,#newsA b{display:block;font-size:19px}
 #news{margin-bottom:22px}#newsA:not(:empty){padding:14px 18px;border-radius:8px;background:#a92716;color:#fff;margin-bottom:10px}#newsD{padding:4px 18px;border-radius:8px;background:var(--soft)}#newsD[open]{padding-bottom:14px}#newsD summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}#newsD summary::before{content:'▸';margin-right:8px}#newsD[open] summary::before{content:'▾'}#newsD a,#n-aide a{color:var(--link)}#newsD .passe{opacity:.6}
 #mt{border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:22px}#conds{margin-bottom:22px}#conds legend{font-size:17px}#mt h2{font-size:20px}#prepT{padding:12px 14px;border-radius:6px;background:var(--soft)}#vGo{width:100%;min-height:48px}#mtC.reel{background:#a92716;color:#fff}#mtT{width:100%;max-width:560px;border-collapse:collapse;margin-top:12px}#mtT th,#mtT td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center;font-weight:400}#mtT th:first-child,#mtT td:first-child{text-align:start}#mtT thead th{font-size:14px;font-weight:600}#mtT .oui{color:var(--win);font-weight:700}#mtT .non{color:var(--loss)}
 #mtO button{flex:1 1 140px;max-width:280px;min-height:54px;font-size:18px;color:#fff;border-color:transparent}#mtA{background:#08704f}#mtV{background:#a92716}#x-code{overflow-wrap:anywhere;user-select:all;background:var(--bg);padding:10px;border-radius:6px;display:block;margin-top:10px}#x-bloc ol{padding-left:20px;margin:12px 0 0}#x-bloc a{color:var(--link)}
@@ -94,7 +94,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 }
 #rj-res,#lb-res,#k-tab,#k-res{display:block!important}#lb-res,#k-tab,#k-res{overflow-x:auto}@media(max-width:560px){#k-bloc table,#lb-bloc table{font-size:13px}#k-bloc th,#k-bloc td,#lb-bloc th,#lb-bloc td{padding:8px 3px}}.demo[hidden]{display:none!important}#rj-res table,#lb-bloc table,#k-bloc table{width:100%;border-collapse:collapse;margin-top:12px}#rj-res th,#rj-res td,#lb-bloc th,#lb-bloc td,#k-bloc th,#k-bloc td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}#rj-res th:not(:first-child),#lb-bloc th:not(:first-child),#lb-bloc td:not(:first-child),#rj-res td:not(:first-child),#k-bloc th:not(:first-child),#k-bloc td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}#rj-res summary,#lb-res summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 </style>
-<main class="w">
+<main class="w"><div id="signal" role="alert" hidden></div>
 <section id="p-login" hidden><h2 id="inT">Connexion</h2><p class="mute" id="inAide" style="margin-top:6px" hidden></p>
 <form id="login" style="grid-template-columns:minmax(0,1fr);margin-top:18px">
 <label>Identifiant<input id="ident" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required></label>
@@ -238,7 +238,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <div class="rules" id="rj-bloc" hidden><h3>Rejeu du passé</h3><p class="mute">MT5 retrouve les signaux de votre plan dans les vrais prix passés de votre courtier. Chaque trade entre dans le journal avec la photo du graphique au moment de l’entrée. Ces trades servent à la comparaison, jamais à votre Bilan ni à votre capital.</p>
 <label id="rj-l" style="max-width:260px">Période<select id="rj-mois"><option value="3">3 derniers mois</option><option value="6">6 derniers mois</option><option value="12" selected>12 derniers mois</option><option value="24">24 derniers mois</option><option value="60">5 dernières années</option><option value="120">10 dernières années</option></select></label>
 <section class="row" style="padding-block:0"><button class="main" id="rj-ok" disabled>Lancer le Rejeu</button><button class="main" id="rj-suite" hidden>Envoyer les photos restantes</button><button id="rj-stop" hidden>Arrêter</button><button id="rj-non" hidden>Effacer le Rejeu</button></section><p class="mute" id="rj-msg" role="status" style="margin-top:8px"></p><div id="rj-res"></div></div>
-<div class="rules" id="p-bloc"><h3>Notifications</h3><p class="mute">Votre téléphone vous prévient quand le plan est respecté, 30 minutes avant une annonce importante, et quand MT5 clôture un trade. L’application peut être fermée.</p>
+<div class="rules" id="p-bloc"><h3>Notifications</h3><p class="mute">Votre téléphone vous prévient dès qu’un signal de votre plan apparaît, 30 minutes avant une annonce importante, et quand MT5 clôture un trade. L’application peut être fermée.</p>
 <section class="row" style="padding-block:0"><button class="main" id="p-ok">Activer sur cet appareil</button><button id="p-essai" hidden>Envoyer un essai</button><button id="p-non" hidden>Désactiver</button></section><p class="mute" id="p-msg" role="status" style="margin-top:8px"></p></div>
 <div class="rules"><h3>Annonces économiques</h3><p class="mute">Les annonces importantes du dollar, de l’euro, de la livre et du franc suisse, avec une alerte 30 minutes avant.</p><p style="margin-top:8px"><b>Avec MetaTrader 5 relié, vous n’avez pas besoin de clé.</b> Son calendrier est utilisé.</p>
 <form id="n-form" style="margin-top:14px"><label class="full" style="max-width:420px">Clé Finance Calendar<input id="n-cle" type="password" autocomplete="new-password" spellcheck="false" placeholder="Collez votre clé"><span class="mute" id="n-etat" style="font-weight:400"></span></label>
@@ -273,8 +273,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=63"></script>
-<script src="fichiers.js?v=63"></script>
-<script src="criteres.js?v=63"></script>
-<script src="app.js?v=63"></script>
+<script src="backend.js?v=64"></script>
+<script src="fichiers.js?v=64"></script>
+<script src="criteres.js?v=64"></script>
+<script src="app.js?v=64"></script>
 </body></html>

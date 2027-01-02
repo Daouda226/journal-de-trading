@@ -14,6 +14,8 @@ export const TABLES = [
   'create table if not exists positions (compte text not null, courtier text not null, ticket text not null, trade text not null, symbole text not null, ut text not null, heure integer not null, vue integer not null, entree integer not null default 0, essais integer not null default 0, primary key (compte, courtier, ticket))',
   // Photo du graphique demandée à MT5, une seule par compte. statut : attente, envoye, prete, erreur
   'create table if not exists captures (compte text primary key, id text not null, demande text not null, statut text not null, cree integer not null, image text)',
+  // Signaux du plan, affichés une heure. bougie : numéro de la demi-heure, pour n'en garder qu'un par bougie
+  'create table if not exists signaux (compte text not null, symbole text not null, sens text not null, bougie integer not null, stop text not null, cree integer not null, primary key (compte, symbole, sens, bougie))',
   'create index if not exists ordres_compte on ordres (compte, cree)',
 ];
 const REGLES = 9, VALIDE = 15_000, texte = (v, n) => String(v ?? '').replace(/[\u0000-\u001f|]/g, ' ').slice(0, n), nombre = v => Number.isFinite(v) ? v : 0;
@@ -205,8 +207,11 @@ export async function echanger(req, B, fond) {
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
   // Le plan vient d'être respecté sur un marché : une notification par bougie de 30 minutes
   const avant = l.etat ? JSON.parse(l.etat).symboles : [], plein = '1'.repeat(REGLES);
-  if (etat.plan) for (const s of etat.symboles) for (const [k, nom] of [['a', 'achat'], ['v', 'vente']]) if (s[k] === plein && avant.find(y => y.s === s.s)?.[k] !== plein)
-    fond(notifier(B, l.compte, `plan:${s.n}:${k}:${Math.floor(t / 18e5)}`, `Plan respecté : ${s.n}, ${nom}`, 'Ouvrez Trader et vérifiez vos conditions avant d’entrer.'));
+  if (etat.plan) for (const s of etat.symboles) for (const [k, nom] of [['a', 'achat'], ['v', 'vente']]) if (s[k] === plein && avant.find(y => y.s === s.s)?.[k] !== plein) {
+    const bougie = Math.floor(t / 18e5), prix = s['s' + k] > 0 ? s['s' + k].toFixed(s.d).replace('.', ',') : '';
+    await B.batch([B.prepare('delete from signaux where cree < ?').bind(t - 36e5), B.prepare('insert into signaux (compte, symbole, sens, bougie, stop, cree) values (?, ?, ?, ?, ?, ?) on conflict do nothing').bind(l.compte, s.n, nom, bougie, prix, t)]);
+    fond(notifier(B, l.compte, `plan:${s.n}:${k}:${bougie}`, `Signal : ${s.n}, ${nom}`, `Votre plan est respecté.${prix ? ` Stop du plan : ${prix}.` : ''} Valable jusqu’à ${new Date((bougie + 1) * 18e5).toISOString().slice(11, 16)} GMT. Vérifiez vos conditions dans Trader.`));
+  }
   const courtier = texte(x.c, 20);
   for (const r of (Array.isArray(x.resultats) ? x.resultats : []).slice(0, 10)) {
     if (r.ok === true) await inscrire(B, l.compte, r, etat, courtier);
@@ -274,7 +279,9 @@ export async function vue(B, compte, tz) {
   if (e) delete e.annonces;
   const rj = await lireRejeu(B, compte), lb = await lireLabo(B, compte);
   const photos = (await B.prepare('select count(*) as n from positions where compte = ? and entree = 1').bind(compte).first()).n;
-  return { lie: true, photos, rejeu: rj ? { ...rj, id: undefined } : null, labo: lb ? { ...lb, id: undefined } : null, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
+  // Durées restantes et non heures : l'horloge du téléphone peut être décalée
+  const la = Date.now(), signaux = (await B.prepare('select symbole, sens, stop, bougie, cree from signaux where compte = ? and cree > ? order by cree desc limit 10').bind(compte, la - 36e5).all()).results.map(x => ({ n: x.symbole, sens: x.sens, stop: x.stop, cree: x.cree, fin: (x.bougie + 1) * 18e5, valable: (x.bougie + 1) * 18e5 - la, reste: x.cree + 36e5 - la }));
+  return { lie: true, signaux, photos, rejeu: rj ? { ...rj, id: undefined } : null, labo: lb ? { ...lb, id: undefined } : null, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
 }
 // journal : trade déjà vérifié, à inscrire si l'ordre passe
 export async function commander(B, compte, x, journal, Erreur) {

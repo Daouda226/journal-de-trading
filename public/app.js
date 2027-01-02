@@ -556,8 +556,16 @@ const ERRMT={mt5_ancien:'MT5 suit encore votre ancien plan. Installez le nouveau
 const restent=()=>mesConds().length-coches('conds').length,decocher=()=>puces('conds',mesConds(),[]);
 $('conds').addEventListener('change',()=>voirMt());
 async function chargerMt(){const qui=uid;if(!qui||!enLigne)return voirMt();try{const x=await B.mt5();if(uid!==qui)return;const n0=mt?.suivis,p0=mt?.photos;const r0=mt?.rejeu;mt=x;mtLe=Date.now();if(REJ(r0)&&(!REJ(x.rejeu)||x.rejeu.fait>=(rejeuLu||0)+10)){rejeuLu=x.rejeu?.fait;charger()}if(n0!==undefined&&(n0!==x.suivis||p0!==x.photos))charger();if(x.connecte&&!news?.cle&&(!news?.complet||news.jour!==new Date().toISOString().slice(0,10)))chargerNews()}catch{}voirMt()}
+// Signaux du plan : affichés dans tous les onglets pendant une heure, même si MT5 se ferme entre-temps
+function voirSignal(){
+  const age=Date.now()-mtLe,l=uid?(mt?.signaux||[]).filter(x=>x.reste>age):[],e=$('signal'),h=x=>new Date(x).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  const t=l.map(x=>`<b>${x.valable>age?'Signal':'Signal terminé'} : ${esc(x.n)}, ${x.sens}</b><p>${x.valable>age?`Votre plan est respecté depuis ${h(x.cree)}.${x.stop?` Stop du plan : ${esc(x.stop)}.`:''} Valable jusqu’à ${h(x.fin)}.`:`Repéré à ${h(x.cree)}. La bougie suivante a commencé : n’entrez plus sur ce signal.`}</p>${x.valable>age?`<button type="button" data-n="${esc(x.n)}" data-sens="${x.sens}">Ouvrir dans Trader</button>`:''}`).join('');
+  e.hidden=!l.length;if(e.dataset.t!==t){e.dataset.t=t;e.innerHTML=t}
+}
+$('signal').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const{n,sens}=b.dataset;tab('trader');if(!vPhoto&&!ctl){const s=mt?.etat?.symboles.find(x=>x.n===n);if(s)[...$('mtS').children].find(x=>x.dataset.s===s.s)?.click();if($('vSens').value!==sens){$('vSens').value=sens;$('vSens').dispatchEvent(new Event('change',{bubbles:true}))}}$('mt').scrollIntoView({block:'start'})};
+setInterval(voirSignal,5000);
 function voirMt(){
-  nomCapture();voirAidePhoto();voirRejeu();
+  voirSignal();nomCapture();voirAidePhoto();voirRejeu();
   const lie=!!mt?.lie;$('mt').hidden=!uid;if(!lie){$('mtB').hidden=$('mtC').hidden=true;$('mtM').textContent='';$('mtE').textContent=mt?'Pour acheter et vendre ici, reliez MT5 dans l’onglet Réglages.':'Connexion Internet nécessaire pour acheter ou vendre.'}$('x-delier').hidden=!lie;$('x-lier').textContent=lie?'Créer un nouveau code':'Créer un code de liaison';if(!lie)return;
   const vif=mt.connecte&&enLigne&&Date.now()-mtLe<15000,e=mt.etat,l=vif?e.symboles:[],lim=limites().find(x=>x.perte>=x.max);$('mtC').hidden=!e;$('mtC').textContent=e?.reel?'Compte réel':'Compte démo';$('mtC').className='pill'+(e?.reel?' reel':'');
   $('mtE').textContent=!vif?'MT5 n’est pas connecté. Ouvrez-le sur votre ordinateur avec le programme actif.':!e.plan?'MT5 suit encore votre ancien plan. Installez le nouveau programme : les ordres sont bloqués en attendant.':e.blocage?'Ordres bloqués : '+e.blocage+'.':e.pause?'Ordres bloqués : '+e.pause+'.':lim?`Ordres bloqués : votre limite de perte ${lim.nom} est atteinte.`:`Risque par trade : ${e.risque.toLocaleString('fr-FR')} %, soit ${sommeMt(e.solde*e.risque/100,e.monnaie)} au maximum.`;

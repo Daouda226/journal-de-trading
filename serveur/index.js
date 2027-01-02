@@ -182,7 +182,7 @@ async function effacerCompte(env, id) {
   const l = (await B.prepare('select id, lieu, ref from photos where compte = ? limit 12').bind(id).all()).results;
   for (const p of l) await effacerPhoto(env, id, p);
   if (l.length === 12) return false;
-  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'positions where compte', 'captures where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
+  await B.batch(['connexions where compte', 'journal where compte', 'preferences where compte', 'mouvements where compte', 'mt5 where compte', 'ordres where compte', 'suivis where compte', 'positions where compte', 'signaux where compte', 'captures where compte', 'abonnements where compte', 'messages where compte', 'comptes where id'].map(t => B.prepare(`delete from ${t} = ?`).bind(id)));
   return true;
 }
 

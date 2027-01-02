@@ -145,7 +145,7 @@ Chaque utilisateur colle sa clé Finance Calendar (offre gratuite « Free Develo
 
 ## Notifications
 
-**Réglages > Notifications**, sur chaque appareil. Le serveur prévient quand le plan devient respecté dans MT5, 30 minutes avant une annonce importante (tâche `crons` de `wrangler.jsonc`, toutes les 5 minutes) et quand MT5 clôture un trade. Le message ne passe pas par Google : l'application le lit sur le serveur. Les clés VAPID se créent seules et restent dans la table `serveur`. Se déconnecter les coupe.
+**Réglages > Notifications**, sur chaque appareil. Le serveur prévient quand le plan devient respecté dans MT5 (le signal reste aussi affiché une heure dans l'application), 30 minutes avant une annonce importante (tâche `crons` de `wrangler.jsonc`, toutes les 5 minutes) et quand MT5 clôture un trade. Le message ne passe pas par Google : l'application le lit sur le serveur. Les clés VAPID se créent seules et restent dans la table `serveur`. Se déconnecter les coupe.
 
 ## Discipline et bilan
 

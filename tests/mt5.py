@@ -22,6 +22,15 @@ with sync_playwright() as p:
             g.click('#t-regl'); g.click('#x-lier'); attendre(g, "document.getElementById('x-code').textContent.length===48"); code = g.inner_text('#x-code'); assert g.evaluate('document.documentElement.scrollWidth<=innerWidth')
             g.locator('#x-bloc').screenshot(path=str(SORTIE / f'm-{nom}-regl.png')); g.click('#t-trader'); assert "n’est pas connecté" in g.inner_text('#mtE') and g.is_hidden('#mtB')
             m = subprocess.Popen(['sh', str(ICI / 'mt5.sh'), U, code, '60'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); attendre(g, "!mtB.hidden&&mtE.textContent.includes('20 USD')")
+            # Signal du plan : visible dans tous les onglets, terminé à la bougie suivante, retiré après une heure
+            attendre(g, "!document.querySelector('#signal').hidden"); t = g.inner_text('#signal'); assert 'Signal : EUR/USD, achat' in t and 'Valable jusqu’à' in t and 'Stop du plan : 1,09' in t, t; g.locator('#signal').screenshot(path=str(SORTIE / f's-{nom}.png'))
+            g.click('#t-histo'); assert g.is_visible('#signal') and g.evaluate('document.documentElement.scrollWidth<=innerWidth'); g.click('#signal button'); assert g.is_visible('#p-trader') and g.input_value('#vSens') == 'achat' and g.input_value('#vActif') == 'EUR/USD'
+            def plus_tard(**x):
+                def r(q): d = q.fetch().json(); d['signaux'] = [{**y, **x} for y in d.get('signaux', [])]; q.fulfill(json=d)
+                return r
+            vers = lambda u: '/api/mt5?' in u or u.endswith('/api/mt5')
+            g.route(vers, plus_tard(valable=0)); attendre(g, "document.querySelector('#signal').innerText.includes('Signal terminé')"); t = g.inner_text('#signal'); assert 'n’entrez plus' in t and 'Ouvrir' not in t, t; g.unroute(vers)
+            g.route(vers, plus_tard(valable=0, reste=0)); attendre(g, "document.querySelector('#signal').hidden"); g.unroute(vers)
             assert g.inner_text('#mtC') == 'Compte démo' and g.locator('#mtT .oui').count() > 9 and g.is_disabled('#mtA') and '▲' in g.inner_text('#mtS')
             attendre(g, "!document.getElementById('news').hidden"); g.select_option('#vActif', 'EUR/USD'); assert "Emploi 'US'" in g.inner_text('#newsA') and 'USD à' in g.inner_text('#newsA'), g.inner_text('#news'); g.click('#newsD summary'); assert 'calendrier de MetaTrader 5' in g.inner_text('#newsD'); g.click('#newsD summary')
             g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth>0'); b = {k: g.locator(k).bounding_box() for k in ('.cmpB', '#conds', '#mt', '#vGo')}
