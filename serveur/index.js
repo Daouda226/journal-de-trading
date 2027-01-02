@@ -401,6 +401,8 @@ async function api(req, env, url, fond) {
     }
   }
   if (quoi === 'mt5') {
+    if (m === 'POST' && id === 'labo') { await mt5.lancerLabo(B, moi, Erreur); return json(await mt5.vue(B, moi)) }
+    if (m === 'DELETE' && id === 'labo') { await mt5.arreterLabo(B, moi); return json(await mt5.vue(B, moi)) }
     if (m === 'POST' && id === 'rejeu') { await mt5.lancerRejeu(B, moi, await req.json().catch(() => null) || {}, Erreur); return json(await mt5.vue(B, moi)) }
     if (m === 'DELETE' && id === 'rejeu') { if (sous === 'arret') { await mt5.arreterRejeu(B, moi); return json(await mt5.vue(B, moi)) } return json({ reste: await mt5.effacerRejeu(B, moi, p => effacerPhoto(env, moi, p)) }) }
     if (m === 'GET' && id === 'photo') return mt5.lirePhoto(B, moi, sous, Erreur);

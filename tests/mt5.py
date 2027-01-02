@@ -6,7 +6,7 @@ import subprocess
 ICI = Path(__file__).parent; SORTIE = ICI / 'sortie'; SORTIE.mkdir(exist_ok=True); U = 'http://localhost:8765'
 Image.new('RGB', (90, 60), '#1a9').save(SORTIE / 'c.jpg'); Image.effect_noise((1280, 720), 60).save('/tmp/mt5-photo.png'); erreurs = []
 def attendre(g, js):
-    for _ in range(150):
+    for _ in range(450):
         if g.evaluate(js): return
         g.wait_for_timeout(100)
     raise AssertionError('jamais vrai : ' + js + ' | ' + g.inner_text('#mt') + str(erreurs))

@@ -35,6 +35,8 @@ window.Backend = (() => {
     supprimer: id => appel('DELETE', 'trades/' + id),
     enregistrerRegles: r => appel('PUT', 'regles', r),
     mt5: () => appel('GET', 'mt5?tz=' + -new Date().getTimezoneOffset()),
+    lancerLabo: () => appel('POST', 'mt5/labo', {}),
+    arreterLabo: () => appel('DELETE', 'mt5/labo'),
     lancerRejeu: x => appel('POST', 'mt5/rejeu', x),
     arreterRejeu: () => appel('DELETE', 'mt5/rejeu/arret'),
     effacerRejeu: () => appel('DELETE', 'mt5/rejeu'),

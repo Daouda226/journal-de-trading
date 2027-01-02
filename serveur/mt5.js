@@ -87,6 +87,24 @@ export async function effacerRejeu(B, compte, effacerPhoto) {
   if (l.length === 12) return true;
   await B.prepare(`delete from preferences where ${REJEU}`).bind(compte).run(); return false;
 }
+// ---------- Laboratoire : d'autres signaux testés par MT5 sur dix ans. Clé « labo », 36 cases : idée x objectif x période
+const lireLabo = async (B, compte) => { const r = await B.prepare("select doc from preferences where compte = ? and cle = 'labo'").bind(compte).first(); return r && JSON.parse(r.doc) };
+const ecrireLabo = (B, compte, d) => B.prepare("insert into preferences (compte, cle, doc) values (?1, 'labo', ?2) on conflict (compte, cle) do update set doc = ?2").bind(compte, JSON.stringify(d)).run();
+export async function lancerLabo(B, compte, Erreur) {
+  const l = await B.prepare('select etat, vu from mt5 where compte = ?').bind(compte).first(), e = l?.etat ? JSON.parse(l.etat) : null;
+  if (!e || !frais(l, e)) throw new Erreur('mt5_absent', 409); if (!e.labo) throw new Erreur('mt5_ancien', 409);
+  if (['attente', 'cours'].includes((await lireRejeu(B, compte))?.statut)) throw new Erreur('rejeu_cours', 409);
+  await ecrireLabo(B, compte, { id: randomBytes(12).toString('hex'), statut: 'attente', cree: Date.now(), k: 0, i: 0, ignores: [], resultats: [] });
+}
+export const arreterLabo = (B, compte) => B.prepare("delete from preferences where compte = ? and cle = 'labo'").bind(compte).run();
+async function suivreLabo(B, compte, x) {
+  const d = await lireLabo(B, compte), en = d && ['attente', 'cours'].includes(d.statut), r = x.labo && typeof x.labo === 'object' ? x.labo : null, id = texte(r?.id, 40), ent = v => Number.isInteger(v) && v >= 0 ? Math.min(v, 1e6) : 0;
+  if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'LABOFIN|' + id : null;
+  if (!en) return null; if (!r) return 'LABO|' + d.id;
+  const fini = r.e === 3 && Array.isArray(r.r) && r.r.length === 36, n = { ...d, statut: fini ? 'fini' : 'cours', k: ent(r.k), i: ent(r.i), ignores: texte(r.w, 200).split(',').filter(Boolean).slice(0, 20).map(devise), resultats: fini ? r.r.map(c => [ent(c?.[0]), ent(c?.[1]), nombre(c?.[2]), nombre(c?.[3])]) : [] };
+  if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare("update preferences set doc = ?3 where compte = ?1 and cle = 'labo' and json_extract(doc, '$.id') = ?2").bind(compte, d.id, JSON.stringify(n)).run();
+  return null;
+}
 // Description du signal, faite avec les mesures de MT5 : aucun appel à l'IA
 function decrire(achat, v) {
   const [r4, pente, r30, taille, corps] = v, n = (x, d) => x.toFixed(d).replace('.', ',');
@@ -180,7 +198,7 @@ export async function echanger(req, B, fond) {
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
   const ancien = l.etat ? JSON.parse(l.etat) : {};
-  const etat = { tz: ancien.tz || 0, auto: x.v >= 12, depuis: x.v >= 12 ? ancien.depuis || t : 0, photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, mes: x.v >= 11, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { tz: ancien.tz || 0, auto: x.v >= 12, depuis: x.v >= 12 ? ancien.depuis || t : 0, photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, mes: x.v >= 11, labo: x.v >= 14, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv), ca: criteres(String(s.ca ?? '').split('|'), true, t / 1000), cv: criteres(String(s.cv ?? '').split('|'), false, t / 1000) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();
@@ -210,6 +228,7 @@ export async function echanger(req, B, fond) {
     if (p) lignes.push(['POSITION', p.ticket, p.symbole, p.ut, p.heure].join('|'));
   }
   if (x.v >= 8) { const r = await suivreRejeu(B, l.compte, x); if (r) lignes.push(r) }
+  if (x.v >= 14) { const r = await suivreLabo(B, l.compte, x); if (r) lignes.push(r) }
   return reponse(lignes.join('\n'));
 }
 // Le trade ouvert entre dans le journal, puis se clôture avec le vrai résultat du courtier
@@ -252,9 +271,9 @@ export async function vue(B, compte, tz) {
   const e = l.etat ? JSON.parse(l.etat) : null, o = await B.prepare('select id, doc, statut, cree, reponse from ordres where compte = ? and cree > ? order by cree desc limit 1').bind(compte, Date.now() - 6e5).first(), n = (await B.prepare('select count(*) as n from suivis where compte = ?').bind(compte).first()).n;
   const statut = o && (o.statut === 'attente' && o.cree < Date.now() - VALIDE ? 'expire' : o.statut === 'envoye' && o.cree < Date.now() - 60_000 ? 'inconnu' : o.statut);
   if (e) delete e.annonces;
-  const rj = await lireRejeu(B, compte);
+  const rj = await lireRejeu(B, compte), lb = await lireLabo(B, compte);
   const photos = (await B.prepare('select count(*) as n from positions where compte = ? and entree = 1').bind(compte).first()).n;
-  return { lie: true, photos, rejeu: rj ? { ...rj, id: undefined } : null, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
+  return { lie: true, photos, rejeu: rj ? { ...rj, id: undefined } : null, labo: lb ? { ...lb, id: undefined } : null, suivis: n, connecte: !!e && frais(l, e), etat: e, ordre: o ? { id: o.id, ...JSON.parse(o.doc), journal: undefined, statut, reponse: o.reponse ? JSON.parse(o.reponse) : null } : null };
 }
 // journal : trade déjà vérifié, à inscrire si l'ordre passe
 export async function commander(B, compte, x, journal, Erreur) {
