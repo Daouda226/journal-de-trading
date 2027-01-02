@@ -8,7 +8,7 @@ random.seed(4); N = 1200; T0 = 1483340400; erreurs = []
 def trade(i):
     t = T0 + i * 315360000 // N; e = random.random() * 3; ok = random.random() < (.25 if e < 1 else .65); d = lambda s: time.strftime('%Y-%m-%dT%H:%M', time.gmtime(s))
     return {'id': f'00000000-0000-4000-a000-{i:012d}', 'date': d(t), 'fin': d(t + 3600), 'rejeu': {'r': 1 if ok else -1, 'sortie': 1, 'lots': .5}, 'resu': 'gagne' if ok else 'perdu', 'pnl': 200 if ok else -200, 'actif': ('EUR/USD', 'GBP/USD', 'USD/CHF', 'XAU/USD')[i % 4], 'sens': 'achat' if i % 8 < 4 else 'vente', 'ut': 'M30', 'com': '', 'photo': f'{i:08d}-0000-4000-a000-000000000000.png', 'sig': 'x', 'erreurs': [], 'mes': [round(.25 + random.random() * 3, 2), round(1 + random.random() * 2, 2), round(7 + random.random() * 7, 2), round(1.5 + random.random() * 3, 2), round(e, 2)]}
-L = [trade(i) for i in range(N)]; COMPLET = L; SANS = [{k: v for k, v in t.items() if k != 'mes'} for t in L]; connecte = [True]; appels = []; plus = {}; labo = {}
+L = [trade(i) for i in range(N)]; COMPLET = L; SANS = [{k: v for k, v in t.items() if k != 'mes'} for t in L]; vide = [False]; connecte = [True]; appels = []; plus = {}; labo = {}
 def attendre(g, js):
     for _ in range(40):
         if g.evaluate('()=>!!(' + js + ')'): return
@@ -26,11 +26,12 @@ with sync_playwright() as p:
             def mt5(r): r.fulfill(json={'lie': True, 'connecte': connecte[0], 'suivis': 0, 'ordre': None, 'rejeu': {'statut': 'fini', 'version': 4, 'mois': 120, 'cree': 1, 'fait': N, 'total': N, 'rates': 0, 'filtres': [], 'objectifs': [], 'devises': [['EUR/USD', N, 600, 0, 1483340400]], 'annees': [], 'pire': None, 'm': '', 'mes': False, **plus}, 'labo': labo or None, 'etat': {'labo': 11, 'monnaie': 'USD', 'solde': 10000, 'risque': 2, 'gain': 1, 'reel': False, 'photo': True, 'rejeu': True, 'long': True, 'mes': True, 'plan': True, 'pas': 3, 'annonces': None, 'pause': '', 'blocage': '', 'symboles': [{'s': 'EURUSD', 'n': 'EUR/USD', 'd': 5, 'bid': 1.1, 'ask': 1.1001, 'a': '0' * 9, 'v': '0' * 9, 'sa': 1.09, 'sv': 1.11, 'ca': [1.2, 1.5, 9.5, 2.2, .5], 'cv': None}]}})
             def analyse(r):
                 b = r.request.post_data_buffer.decode('latin1'); appels.append(b)
-                if 'chercher' in b: return r.fulfill(json={'lisible': True, 'description': 'd', 'semblables': [{'i': i, 'score': 70, 'raison': ''} for i in range(150)]})
+                if 'chercher' in b: return r.fulfill(json={'lisible': True, 'description': 'd', 'semblables': [{'i': i, 'score': 70, 'raison': ''} for i in range(0 if vide[0] else 150)]})
                 r.fulfill(json={'comparaisons': [{'n': q, 'score': 0 if q == 1 else 70, 'scoreMt5': 0 if q == 1 else 75, 'commun': '', 'difference': ''} for q in (1, 2, 3, 4)]})
             g.route('**/api/donnees', donnees); g.route(lambda u: '/api/mt5?' in u, mt5); g.route('**/api/analyse*', analyse); large = lambda: g.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            def comparer(sens='achat'): g.reload(); g.wait_for_timeout(1500); g.click('#t-trader'); g.locator('#vPick').set_input_files(str(SORTIE / 'c.jpg')); g.wait_for_timeout(500); g.select_option('#vActif', 'EUR/USD'); g.select_option('#vSens', sens); g.wait_for_timeout(200); g.click('#bCmp'); g.wait_for_selector('#mesT'); return g.inner_text('#mesT'), int(g.inner_text('#res dd >> nth=0').split(',')[0].split()[0]), g
-            connecte[0] = True; m, n1, _ = comparer(); assert 'avant l’objectif (espace 0,5)' in m and '60 points' in m, (m, g.inner_text('#res')); assert large(); g.locator('#res').screenshot(path=str(SORTIE / f'k-{nom}-avis.png'))
+            def comparer(sens='achat'): g.reload(); g.wait_for_timeout(1500); g.click('#t-trader'); g.locator('#vPick').set_input_files(str(SORTIE / 'c.jpg')); g.wait_for_timeout(500); g.select_option('#vActif', 'EUR/USD'); g.select_option('#vSens', sens); g.wait_for_timeout(200); g.click('#bCmp'); g.wait_for_selector('#mesT'); return g.inner_text('#mesT'), 0 if vide[0] else int(g.inner_text('#res dd >> nth=0').split(',')[0].split()[0]), g
+            connecte[0] = True; vide[0] = True; m, _, _ = comparer(); assert 'aucun ancien trade semblable' in m and 'n’ont pas ces mesures' not in m and 'hausse' in m, m; vide[0] = False
+            m, n1, _ = comparer(); assert 'avant l’objectif (espace 0,5)' in m and '60 points' in m, (m, g.inner_text('#res')); assert large(); g.locator('#res').screenshot(path=str(SORTIE / f'k-{nom}-avis.png'))
             connecte[0] = False; m, n2, _ = comparer(); assert 'photos seules' in m and n2 > n1 and n2 == 146, (m, n1, n2) # 150 moins 4 graphiques opposés
             # Anciens trades sans mesures : le message dit quoi faire, et le bouton existe vraiment
             connecte[0] = True; L = SANS; m, _, _ = comparer(); assert 'aucun ancien trade' in m and 'Ajouter les mesures des critères' in m, m

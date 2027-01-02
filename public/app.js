@@ -227,7 +227,7 @@ $('bCmp').onclick=async()=>{
       if(rates.length)break;
     }
     if(me!==run)return;
-    finir();verdict(m,cand);$('res').insertAdjacentHTML('beforeend',`<p class="mute" id="mesT">${esc(direMesures(mes,m.some(x=>x.m!==null)))}</p>`);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
+    finir();verdict(m,cand);$('res').insertAdjacentHTML('beforeend',`<p class="mute" id="mesT">${esc(direMesures(mes,m.some(x=>x.m!==null),!m.length))}</p>`);st('Comparaison terminée.'+(r.secours?` Votre modèle était indisponible : ${r.secours} l’a remplacé.`:''));
   }catch(e){if(me===run)st(e?.code==='illisible'?'L’IA ne reconnaît pas de graphique lisible. Reprenez la photo de face, sans reflet.':ERR[e?.code]||'La comparaison a échoué. Réessayez.')}
   finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
 };
@@ -238,9 +238,9 @@ function pourquoiPhotos(){
   const n=[...closed(),...rejoues].filter(t=>t.mes&&t.ut==='M30').length,r=mt?.rejeu;
   return` Seules les photos ont compté : ${n>=Criteres.MIN_REF?'les trades trouvés n’ont pas ces mesures.':n?`${n} trade${n>1?'s':''} avec ces mesures pour l’instant, il en faut ${Criteres.MIN_REF}.`:'aucun ancien trade n’a encore ces mesures.'} ${REJ(r)?'Le Rejeu est en cours : elles s’ajouteront toutes seules.':aMesurer()?'Dans Réglages, cliquez sur « Ajouter les mesures des critères ».':n<Criteres.MIN_REF?'Un Rejeu plus long, dans Réglages, en ajoutera.':''}`;
 }
-function direMesures(m,servi){
+function direMesures(m,servi,vide){
   if(!m)return'Ressemblance jugée sur les photos seules. Avec MT5 ouvert et un graphique M30, le journal compare aussi cinq mesures exactes.';
-  const[f,t,,s,e]=m;return`MT5, dernière bougie M30 clôturée : pente H4 de ${N1(f)} ATR, bougie de ${N1(t)} ATR, stop à ${N1(s)} ATR, ${e===null?'espace libre inconnu':e>=9?'chemin libre devant le prix':e<1?`un niveau H4 se trouve avant l’objectif (espace ${N1(e)})`:`niveau H4 le plus proche à ${N1(e)} fois l’objectif`}.${servi?' Ces mesures comptent pour 60 points sur 100.':''+pourquoiPhotos()}`;
+  const[f,t,,s,e]=m;return`MT5, dernière bougie M30 clôturée : pente H4 de ${N1(f)} ATR (${f>=.25?'hausse':f<=-.25?'baisse':'presque plate'}), bougie de ${N1(t)} ATR, stop à ${N1(s)} ATR, ${e===null?'espace libre inconnu':e>=9?'chemin libre devant le prix':e<1?`un niveau H4 se trouve avant l’objectif (espace ${N1(e)})`:`niveau H4 le plus proche à ${N1(e)} fois l’objectif`}.${servi?' Ces mesures comptent pour 60 points sur 100.':vide?' L’IA n’a trouvé aucun ancien trade semblable : ces mesures n’ont donc rien eu à comparer.':pourquoiPhotos()}`;
 }
 // Vrai taux de réussite possible pour g réussis sur n (intervalle de Wilson, 5 % de risque de chaque côté)
 function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
