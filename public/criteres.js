@@ -55,23 +55,12 @@ window.Criteres = (() => {
     const ctl = p && T[1][p[0]][1] > 9 && T[1][p[1]][1] > 9 ? zTaux(...T[1][p[0]], ...T[1][p[1]]) * Math.sign(z) : 0;
     return { nom: NOMS[k], bornes: [b1, b2], zones: [0, 1, 2].map(q => [T[0][q][0] + T[1][q][0], T[0][q][1] + T[1][q][1]]), confirme: Math.abs(z) > 2.24 && ctl > 1.28 };
   }
-  // Laboratoire : pour chaque idée, l'objectif est choisi sur 2016-2022, puis jugé sur les années suivantes. Cases [trades, réussis, somme, somme des carrés]
-  function jugerLabo(l, frais) {
-    return Array.from({ length: l.length / 6 }, (_, i) => {
-      const c = [0, 1, 2].map(o => [0, 1].map(p => { const [n, g, s, q] = l[i * 6 + o * 2 + p], m = n ? s / n - frais : 0, v = n > 1 ? Math.max(0, (q - s * s / n) / (n - 1)) : 0; return { n, g, net: s - n * frais, m, z: v > 0 ? m / Math.sqrt(v / n) : 0 } }));
-      const o = [0, 1, 2].sort((a, b) => c[b][0].m - c[a][0].m)[0], [a, b] = c[o];
-      return { idee: i, objectif: 1 + o / 2, choix: a, controle: b, verdict: a.n < 50 || b.n < 30 ? 'peu' : a.z > 1.645 && b.z > 1.645 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
-    });
+  // Laboratoire : règles fixées d'avance. L'examen porte sur 2016-2022, puis les années suivantes doivent gagner aussi.
+  // Cases [trades, réussis, somme, somme des carrés] : année depuis 2016 x achats, ventes
+  function jugerNuit(l, frais) {
+    const bilan = a => { const [n, g, s, q] = a.reduce((x, y) => x.map((z, i) => z + y[i]), [0, 0, 0, 0]), m = n ? s / n - frais : 0, v = n > 1 ? Math.max(0, (q - s * s / n) / (n - 1)) : 0; return { n, g, net: s - n * frais, m, z: v > 0 ? m / Math.sqrt(v / n) : 0 } };
+    const de = f => bilan(l.filter((_, k) => f(2016 + (k >> 1), k % 2))), a = de(y => y < 2023), b = de(y => y > 2022);
+    return { examen: a, recent: b, total: de(() => true), achats: de((y, v) => !v), ventes: de((y, v) => v), annees: l.map((_, k) => 2016 + (k >> 1)).filter((y, k) => !(k % 2)).map(y => [y, de(x => x === y)]).filter(x => x[1].n), verdict: a.n < 100 || b.n < 50 ? 'peu' : a.z > 1.645 && b.m > 0 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
   }
-  // Suivi de tendance : la variante est choisie avant 2016, jugée depuis 2016. La majorité des autres variantes doit gagner aussi,
-  // sinon le bon résultat tient à un réglage précis. Cases : symbole x 12 variantes x 2 périodes
-  const DUREES = [[20, 10], [55, 20], [100, 50]], variante = v => ({ entree: DUREES[v >> 2][0], sortie: DUREES[v >> 2][1], stop: (v >> 1) % 2 ? 3 : 2, filtre: v % 2 === 1 });
-  function jugerTendance(l, frais) {
-    const S = l.length / 24, bilan = a => { const [n, g, s, q] = a.reduce((x, y) => x.map((z, i) => z + y[i]), [0, 0, 0, 0]), m = n ? s / n - frais : 0, v = n > 1 ? Math.max(0, (q - s * s / n) / (n - 1)) : 0; return { n, g, net: s - n * frais, m, z: v > 0 ? m / Math.sqrt(v / n) : 0 } };
-    const c = (v, p, s) => bilan(Array.from({ length: S }, (_, i) => i).filter(i => s === undefined || i === s).map(i => l[(i * 12 + v) * 2 + p])), V = Array.from({ length: 12 }, (_, v) => v);
-    const v = [...V].sort((a, b) => c(b, 0).z - c(a, 0).z)[0], a = c(v, 0), b = c(v, 1), gagnent = V.filter(v => c(v, 1).m > 0).length;
-    const swap = p => Array.from({ length: S }, (_, i) => l[(i * 12 + v) * 2 + p][4] ?? NaN).reduce((x, y) => x + y, 0);
-    return { ...variante(v), swaps: [swap(0), swap(1)], choix: a, controle: b, gagnent, symboles: Array.from({ length: S }, (_, i) => [c(v, 0, i), c(v, 1, i)]), verdict: a.n < 50 || b.n < 50 ? 'peu' : a.z > 1.645 && b.z > 1.645 && gagnent >= 9 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
-  }
-  return { jugerTendance, jugerLabo, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
+  return { jugerNuit, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
 })();

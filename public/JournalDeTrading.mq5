@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.51"
+#property version   "2.60"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -71,48 +71,27 @@ int photoBandes=INVALID_HANDLE;
 int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
 
-// Laboratoire : d'autres signaux d'entree, testes sur dix ans, sans photo
-#define LABO_IDEES 11       // la derniere : suivi de tendance en journalier
-#define TEND_VARIANTES 12   // 3 durees x 2 stops x 2 filtres
-#define TEND_JOURS 6500     // environ 25 ans
-#define TEND_CONTROLE 2016
-#define LABO_CASES 60       // idees x 3 objectifs x 2 periodes
-#define LABO_CONTROLE 2023  // annees de controle : a partir de celle-ci
-struct Serie
-  {
-   MqlRates          r[];
-   double            mil[];
-   double            haut[];
-   double            bas[];
-   double            rsi[];
-   double            atr[];
-   int               n;
-   int               duree;    // secondes par bougie
-  };
-Serie lab15;
-Serie lab30;
-Serie lab60;
-Serie lab240;
-Serie labJour;
+// Laboratoire : cassure de la nuit asiatique sur l'or, en M15, sans photo
+#define NUIT_FIN 7          // zone de 0h a 7h GMT
+#define NUIT_LIMITE 11      // derniere cassure : bougie cloturee a 11h GMT
+#define NUIT_SORTIE 16      // sortie forcee, heure GMT
+#define NUIT_MINI 0.30      // largeur de la zone, en % du prix
+#define NUIT_MAXI 1.60
+#define NUIT_OBJECTIF 1.5   // en fois le risque
+#define LABO_DEBUT 2016
+#define LABO_CASES 32       // annee x 2, achats puis ventes
+#define LABO_BOUGIES 290000 // un peu plus de onze ans de M15
 string laboId="";
 int laboEtape=0;            // 1 calcul, 3 fini
-int laboK=0;                // symbole en cours
-int laboI=0;                // idee en cours
 int laboVu=0;
 int laboStable=0;
 datetime laboDepart=0;
+datetime laboPremiere=0;    // premiere bougie lue, heure GMT
 string laboIgnores="";
-int laboPlan[];             // cassures du plan en M30, puis en M15 : 1 achat, -1 vente
 int laboN[LABO_CASES];
 int laboG[LABO_CASES];
 double laboS[LABO_CASES];
 double laboC[LABO_CASES];   // somme des carres
-// Suivi de tendance : symbole x variante x periode
-int tendN[];
-int tendG[];
-double tendS[];
-double tendC[];
-double tendW[];              // part du swap dans la somme
 
 // Trades ouverts a la main dans MT5, a inscrire dans le journal
 ulong vus[];                // positions que le site connait deja
@@ -724,7 +703,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
      }
-   string debut="{\"v\":16,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":17,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"positions\":["+Positions()+"]"+EtatRejeu()+EtatLabo()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -919,11 +898,10 @@ void LancerLabo(string id)
   {
    laboId=id;
    laboEtape=1;
-   laboK=0;
-   laboI=0;
    laboVu=0;
    laboStable=0;
    laboDepart=TimeLocal();
+   laboPremiere=0;
    laboIgnores="";
    for(int k=0; k<LABO_CASES; k++)
      {
@@ -932,495 +910,143 @@ void LancerLabo(string id)
       laboS[k]=0;
       laboC[k]=0;
      }
-   int cases=ArraySize(noms)*TEND_VARIANTES*2;
-   ArrayResize(tendN,cases);
-   ArrayResize(tendG,cases);
-   ArrayResize(tendS,cases);
-   ArrayResize(tendC,cases);
-   ArrayResize(tendW,cases);
-   for(int k=0; k<cases; k++)
-     {
-      tendN[k]=0;
-      tendG[k]=0;
-      tendS[k]=0;
-      tendC[k]=0;
-      tendW[k]=0;
-     }
    Print("Journal, laboratoire : debut");
   }
 
-// Bandes, RSI et ATR calcules ici, avec les formules de MT5 : aucune attente des indicateurs
-bool ChargerSerie(string s,ENUM_TIMEFRAMES p,int duree,int besoin,Serie &x)
+// Les vieilles bougies n'ont parfois pas de spread : on met le spread moyen des autres, sinon le passe serait trop beau
+void SpreadManquant(MqlRates &r[],int n)
   {
-   x.duree=duree;
-   x.n=CopyRates(s,p,0,besoin,x.r);
-   int n=x.n;
-   if(n<300)
-      return(false);
-   ArrayResize(x.mil,n);
-   ArrayResize(x.haut,n);
-   ArrayResize(x.bas,n);
-   ArrayResize(x.rsi,n);
-   ArrayResize(x.atr,n);
-   double spread=0;
+   double somme=0;
    int avec=0;
-   double plus=0;
-   double moins=0;
-   double tr=0;
-   for(int k=0; k<n; k++)
-     {
-      if(x.r[k].spread>0)
+   for(int x=0; x<n; x++)
+      if(r[x].spread>0)
         {
-         spread+=x.r[k].spread;
+         somme+=r[x].spread;
          avec++;
         }
-      // Bandes : moyenne et ecart type des clotures
-      x.mil[k]=0;
-      x.haut[k]=0;
-      x.bas[k]=0;
-      if(k>=PeriodeBandes-1)
-        {
-         double m=0;
-         for(int j=0; j<PeriodeBandes; j++)
-            m+=x.r[k-j].close;
-         m/=PeriodeBandes;
-         double e=0;
-         for(int j=0; j<PeriodeBandes; j++)
-            e+=(x.r[k-j].close-m)*(x.r[k-j].close-m);
-         e=MathSqrt(e/PeriodeBandes);
-         x.mil[k]=m;
-         x.haut[k]=m+EcartBandes*e;
-         x.bas[k]=m-EcartBandes*e;
-        }
-      // RSI de Wilder
-      double d=k>0 ? x.r[k].close-x.r[k-1].close : 0;
-      if(k<=PeriodeRSI)
-        {
-         plus+=MathMax(d,0)/PeriodeRSI;
-         moins+=MathMax(-d,0)/PeriodeRSI;
-        }
-      else
-        {
-         plus=(plus*(PeriodeRSI-1)+MathMax(d,0))/PeriodeRSI;
-         moins=(moins*(PeriodeRSI-1)+MathMax(-d,0))/PeriodeRSI;
-        }
-      x.rsi[k]=plus+moins>0 ? 100*plus/(plus+moins) : 50;
-      // ATR : moyenne simple de l'amplitude vraie
-      tr+=Amplitude(x,k)/PeriodeATR;
-      if(k>=PeriodeATR)
-         tr-=Amplitude(x,k-PeriodeATR)/PeriodeATR;
-      x.atr[k]=k>=PeriodeATR ? tr : 0;
-     }
    if(avec>0)
-      for(int k=0; k<n; k++)
-         if(x.r[k].spread<=0)
-            x.r[k].spread=(int)MathRound(spread/avec);
-   return(true);
+      for(int x=0; x<n; x++)
+         if(r[x].spread<=0)
+            r[x].spread=(int)MathRound(somme/avec);
   }
 
-double Amplitude(Serie &x,int k)
-  {
-   if(k==0)
-      return(x.r[0].high-x.r[0].low);
-   return(MathMax(x.r[k].high,x.r[k-1].close)-MathMin(x.r[k].low,x.r[k-1].close));
-  }
-
-// Derniere bougie deja cloturee a l'heure t
-int Cloturee(Serie &x,datetime t)
-  {
-   int a=0;
-   int b=x.n;
-   while(a<b)
-     {
-      int m=(a+b)/2;
-      if(x.r[m].time+x.duree<=t)
-         a=m+1;
-      else
-         b=m;
-     }
-   return(a-1);
-  }
-
-// Tendance du plan sur la grande unite de temps
-bool TendanceLabo(Serie &g,datetime t,bool achat)
-  {
-   int k=Cloturee(g,t);
-   if(k<PeriodeBandes+BougiesPente || g.atr[k]<=0)
-      return(false);
-   double pente=g.mil[k]-g.mil[k-BougiesPente];
-   double c=g.r[k].close;
-   if(achat)
-      return(g.rsi[k]>50 && c>g.mil[k] && pente>=PenteMinimum*g.atr[k]);
-   return(g.rsi[k]<50 && c<g.mil[k] && -pente>=PenteMinimum*g.atr[k]);
-  }
-
-// Cassure du plan a la bougie x : 1 achat, -1 vente, 0 rien
-int CassureLabo(Serie &s,Serie &g,int x)
-  {
-   double c=s.r[x].close;
-   double avant=s.r[x-1].close;
-   bool achat=(c>s.haut[x] && avant<=s.haut[x-1]);
-   bool vente=(c<s.bas[x] && avant>=s.bas[x-1]);
-   if(!achat && !vente)
-      return(0);
-   double rsi=s.rsi[x];
-   if(achat ? (rsi<50 || rsi>70) : (rsi<30 || rsi>50))
-      return(0);
-   double taille=s.r[x].high-s.r[x].low;
-   double corps=achat ? c-s.r[x].open : s.r[x].open-c;
-   if(s.atr[x-1]<=0 || taille<s.atr[x-1] || corps<CorpsMinimum*taille-0.0000001 || !TendanceLabo(g,s.r[x+1].time,achat))
-      return(0);
-   double l[];
-   ArrayResize(l,BougiesComparees);
-   for(int j=0; j<BougiesComparees; j++)
-     {
-      int k=x-BougiesComparees+j;
-      if(s.mil[k]<=0)
-         return(0);
-      l[j]=(s.haut[k]-s.bas[k])/s.mil[k];
-     }
-   double tri[];
-   ArrayCopy(tri,l);
-   ArraySort(tri);
-   double seuil=tri[(int)MathFloor((BougiesComparees-1)*SeuilResserrement/100.0)];
-   for(int j=BougiesComparees-BougiesResserrees; j<BougiesComparees; j++)
-      if(l[j]>seuil)
-         return(0);
-   return(achat ? 1 : -1);
-  }
-
-// Stop : au-dela des extremes depuis la bougie "de", avec la marge du plan. Une vente se ferme au prix Ask
-double StopLabo(Serie &s,int de,int x,bool achat,double spread)
-  {
-   double v=achat ? s.r[x].low : s.r[x].high;
-   for(int j=de; j<x; j++)
-      v=achat ? MathMin(v,s.r[j].low) : MathMax(v,s.r[j].high);
-   return(achat ? v-MargeStop*s.atr[x] : v+MargeStop*s.atr[x]+spread);
-  }
-
-// Signal d'une idee a la bougie x cloturee. Rend 1, -1 ou 0, et la premiere bougie a prendre pour le stop
-int SignalLabo(int idee,Serie &s,Serie &g,int x,int &de)
-  {
-   // 6 a 9 : plan actuel et idees 1 a 3, en M15
-   if(idee>=6)
-      idee-=6;
-   de=x-BougiesResserrees;
-   double c=s.r[x].close;
-   // 0 : plan actuel. 4 et 5 : le meme plan, en H1 et en H4
-   if(idee==0)
-      return(laboPlan[x]);
-   if(idee==4 || idee==5)
-      return(CassureLabo(s,g,x));
-   // 1 : dans la tendance H4, le prix revient toucher la bande du milieu puis repart
-   if(idee==1)
-     {
-      if(s.r[x-1].close>s.mil[x-1] && s.r[x].low<=s.mil[x] && c>s.mil[x] && c>s.r[x].open && TendanceLabo(g,s.r[x+1].time,true))
-         return(1);
-      if(s.r[x-1].close<s.mil[x-1] && s.r[x].high>=s.mil[x] && c<s.mil[x] && c<s.r[x].open && TendanceLabo(g,s.r[x+1].time,false))
-         return(-1);
-      return(0);
-     }
-   // 2 : fausse cassure, le prix etait cloture hors de la bande et rentre : on joue le retour
-   if(idee==2)
-     {
-      if(s.r[x-1].close>s.haut[x-1] && c<s.haut[x] && c<s.r[x].open)
-         return(-1);
-      if(s.r[x-1].close<s.bas[x-1] && c>s.bas[x] && c>s.r[x].open)
-         return(1);
-      return(0);
-     }
-   // 3 : cassure du plan, puis premier retour sur le niveau casse dans les 10 bougies, tenu en cloture
-   for(int x0=x-1; x0>=x-10; x0--)
-     {
-      int a=laboPlan[x0];
-      if(a==0)
-         continue;
-      double niveau=a>0 ? s.haut[x0] : s.bas[x0];
-      for(int j=x0+1; j<x; j++)
-         if(a>0 ? s.r[j].low<=niveau : s.r[j].high>=niveau)
-            return(0);
-      de=x0-BougiesResserrees;
-      if(a>0 ? (s.r[x].low<=niveau && c>niveau) : (s.r[x].high>=niveau && c<niveau))
-         return(a);
-      return(0);
-     }
-   return(0);
-  }
-
-// Memes regles de sortie que le Rejeu. Rend la bougie de sortie, ou -1
-int SortieLabo(Serie &s,int e,bool achat,double prix,double stop,double objectif,double point,double &fin)
-  {
-   for(int j=e; j<s.n-1; j++)
-     {
-      double ecart=achat ? 0 : s.r[j].spread*point;
-      double ouverture=s.r[j].open+ecart;
-      MqlDateTime m;
-      TimeToStruct((datetime)(s.r[j].time-DecalagePasse(s.r[j].time)),m);
-      if(j>e && (achat ? ouverture<=stop : ouverture>=stop))
-         fin=ouverture;
-      // Vendredi : tout est ferme avant 20 h GMT
-      else if(j>e && ((m.day_of_week==5 && m.hour*3600+m.min*60+s.duree>72000) || s.r[j].time-s.r[j-1].time>86400))
-         fin=ouverture;
-      else if(achat ? s.r[j].low<=stop : s.r[j].high+ecart>=stop)
-         fin=stop;
-      else if(achat ? s.r[j].high>=objectif : s.r[j].low+ecart<=objectif)
-         fin=objectif;
-      else
-         continue;
-      return(j);
-     }
-   return(-1);
-  }
-
-void TesterIdee(string nom,int idee,Serie &s,Serie &g)
+// Un jour apres l'autre : zone de 0h a 7h GMT, premiere bougie cloturee dehors avant 11h, un seul trade
+void TesterNuit(string nom,MqlRates &r[],int n)
   {
    double point=SymbolInfoDouble(nom,SYMBOL_POINT);
-   int sx[];
-   int sens[];
-   int debut[];
-   int nouvelles[]; // -1 a verifier, 0 annonce proche, 1 libre
-   int n=0;
-   for(int x=BougiesComparees+PeriodeBandes; x<s.n-1; x++)
+   int x=0;
+   while(x<n)
      {
-      datetime t=s.r[x+1].time;
-      // En H4, il n'y a qu'une ou deux bougies par jour dans les horaires du plan : pas de limite d'heure
-      if(idee!=5 && !HeureDuPlan((datetime)(t-DecalagePasse(t))))
-         continue;
-      int de=0;
-      int a=SignalLabo(idee,s,g,x,de);
-      if(a==0)
-         continue;
-      ArrayResize(sx,n+1,500);
-      ArrayResize(sens,n+1,500);
-      ArrayResize(debut,n+1,500);
-      ArrayResize(nouvelles,n+1,500);
-      sx[n]=x;
-      sens[n]=a;
-      debut[n]=de;
-      nouvelles[n]=-1;
-      n++;
-     }
-   for(int o=0; o<3; o++)
-     {
-      datetime libre=0;
-      for(int q=0; q<n; q++)
+      datetime g=(datetime)(r[x].time-DecalagePasse(r[x].time));
+      long jour=(long)g/86400;
+      double haut=0;
+      double bas=0;
+      double dernier=0;
+      int lues=0;
+      int sens=0;
+      int e=0;
+      bool vue=false;
+      // Toutes les bougies de ce jour
+      while(x<n)
         {
-         int x=sx[q];
-         int e=x+1;
-         bool achat=(sens[q]>0);
-         datetime t=s.r[e].time;
-         if(t<libre)
-            continue;
-         if(nouvelles[q]<0)
-            nouvelles[q]=(SansAnnonceA(nom,t) && SansAnnonceA(nom,(datetime)(t-DecalagePasse(t)+Decalage()))) ? 1 : 0;
-         if(nouvelles[q]==0)
-            continue;
-         double spread=s.r[e].spread*point;
-         double prix=achat ? s.r[e].open+spread : s.r[e].open;
-         double stop=NormalizeDouble(StopLabo(s,debut[q],x,achat,spread),(int)SymbolInfoInteger(nom,SYMBOL_DIGITS));
-         double risque=achat ? prix-stop : stop-prix;
-         if(stop<=0 || risque<=spread)
-            continue;
-         double fois=1.0+0.5*o;
-         double fin=0;
-         int j=SortieLabo(s,e,achat,prix,stop,achat ? prix+fois*risque : prix-fois*risque,point,fin);
-         if(j<0)
-            continue;
-         libre=s.r[j].time;
-         double gain=(achat ? fin-prix : prix-fin)/risque;
-         MqlDateTime m;
-         TimeToStruct(t,m);
-         int k=idee*6+o*2+(m.year>=LABO_CONTROLE ? 1 : 0);
-         laboN[k]++;
-         if(gain>0)
-            laboG[k]++;
-         laboS[k]+=gain;
-         laboC[k]+=gain*gain;
+         g=(datetime)(r[x].time-DecalagePasse(r[x].time));
+         if((long)g/86400!=jour)
+            break;
+         int minute=(int)(((long)g%86400)/60);
+         if(minute<NUIT_FIN*60)
+           {
+            haut=lues==0 ? r[x].high : MathMax(haut,r[x].high);
+            bas=lues==0 ? r[x].low : MathMin(bas,r[x].low);
+            dernier=r[x].close;
+            lues++;
+           }
+         else if(!vue && minute+15<=NUIT_LIMITE*60 && lues>0 && (r[x].close>haut || r[x].close<bas))
+           {
+            vue=true;
+            sens=r[x].close>haut ? 1 : -1;
+            e=x+1;
+           }
+         x++;
         }
-     }
-  }
-
-// Swap d'une nuit, en ecart de prix, d'apres les conditions actuelles du courtier. Negatif : a payer.
-// Un swap en points vaut pour le prix d'aujourd'hui : il est ramene au prix de l'epoque (l'or valait bien moins cher)
-double SwapNuit(string s,bool achat,double prix,double actuel)
-  {
-   double part=actuel>0 ? prix/actuel : 1;
-   double v=SymbolInfoDouble(s,achat ? SYMBOL_SWAP_LONG : SYMBOL_SWAP_SHORT);
-   long mode=SymbolInfoInteger(s,SYMBOL_SWAP_MODE);
-   double contrat=SymbolInfoDouble(s,SYMBOL_TRADE_CONTRACT_SIZE);
-   double pas=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_SIZE);
-   double valeur=SymbolInfoDouble(s,SYMBOL_TRADE_TICK_VALUE);
-   if(mode==SYMBOL_SWAP_MODE_POINTS)
-      return(v*SymbolInfoDouble(s,SYMBOL_POINT)*part);
-   if(mode==SYMBOL_SWAP_MODE_INTEREST_CURRENT || mode==SYMBOL_SWAP_MODE_INTEREST_OPEN)
-      return(prix*v/100.0/360.0);
-   if(mode==SYMBOL_SWAP_MODE_CURRENCY_DEPOSIT && valeur>0)
-      return(v/valeur*pas*part);
-   if((mode==SYMBOL_SWAP_MODE_CURRENCY_SYMBOL || mode==SYMBOL_SWAP_MODE_CURRENCY_MARGIN) && contrat>0)
-      return(v*prix/contrat);
-   return(0);
-  }
-
-// Suivi de tendance en journalier : entree quand la cloture depasse l'extreme des n jours precedents, stop en ATR,
-// sortie quand elle depasse l'extreme oppose des m jours precedents. Pas d'objectif, positions gardees le week-end
-void TesterTendance(string nom,int place,Serie &s)
-  {
-   int entrees[3]={20,55,100};
-   int sorties[3]={10,20,50};
-   double point=SymbolInfoDouble(nom,SYMBOL_POINT);
-   double longue[]; // moyenne des 200 derniers jours
-   ArrayResize(longue,s.n);
-   double somme=0;
-   for(int x=0; x<s.n; x++)
-     {
-      somme+=s.r[x].close;
-      if(x>=200)
-         somme-=s.r[x-200].close;
-      longue[x]=x>=199 ? somme/200 : 0;
-     }
-   for(int v=0; v<TEND_VARIANTES; v++)
-     {
-      int n=entrees[v/4];
-      int m=sorties[v/4];
-      double fois=(v/2)%2==0 ? 2.0 : 3.0;
-      bool filtre=(v%2==1);
-      int x=201;
-      while(x<s.n-1)
+      // 28 bougies attendues : sous 24, la zone n'est pas fiable. La derniere bougie lue n'est pas encore cloturee
+      double largeur=lues>0 ? (haut-bas)/dernier*100 : 0;
+      if(!vue || e>=n-1 || lues<24 || largeur<NUIT_MINI || largeur>NUIT_MAXI || r[e].time-r[e-1].time>1800)
+         continue;
+      bool achat=(sens>0);
+      double spread=r[e].spread*point;
+      double prix=achat ? r[e].open+spread : r[e].open;
+      double stop=achat ? bas : haut+spread; // une vente se ferme au prix Ask
+      double risque=achat ? prix-stop : stop-prix;
+      if(risque<=spread)
+         continue;
+      double objectif=achat ? prix+NUIT_OBJECTIF*risque : prix-NUIT_OBJECTIF*risque;
+      double fin=0;
+      bool fini=false;
+      for(int j=e; j<n-1 && !fini; j++)
         {
-         double c=s.r[x].close;
-         double haut=s.r[x-1].high;
-         double bas=s.r[x-1].low;
-         for(int j=2; j<=n; j++)
-           {
-            haut=MathMax(haut,s.r[x-j].high);
-            bas=MathMin(bas,s.r[x-j].low);
-           }
-         bool achat=(c>haut);
-         if((!achat && c>=bas) || s.atr[x]<=0 || (filtre && (achat ? c<=longue[x] : c>=longue[x])))
-           {
-            x++;
-            continue;
-           }
-         int e=x+1;
-         double spread=s.r[e].spread*point;
-         double prix=achat ? s.r[e].open+spread : s.r[e].open;
-         double risque=fois*s.atr[x];
-         double stop=achat ? prix-risque : prix+risque;
-         double fin=0;
-         int fini=-1;
-         for(int j=e; j<s.n && fini<0; j++)
-           {
-            double ecart=achat ? 0 : s.r[j].spread*point;
-            double o=s.r[j].open+ecart;
-            if(j>e && (achat ? o<=stop : o>=stop))
-              {
-               fin=o;
-               fini=j;
-              }
-            else if(achat ? s.r[j].low<=stop : s.r[j].high+ecart>=stop)
-              {
-               fin=stop;
-               fini=j;
-              }
-            else if(j==s.n-1)
-              {
-               // Encore ouvert : compte au dernier prix
-               fin=s.r[j].close+ecart;
-               fini=j;
-              }
-            else
-              {
-               double limite=achat ? s.r[j-1].low : s.r[j-1].high;
-               for(int q=2; q<=m; q++)
-                  limite=achat ? MathMin(limite,s.r[j-q].low) : MathMax(limite,s.r[j-q].high);
-               if(achat ? s.r[j].close<limite : s.r[j].close>limite)
-                 {
-                  fini=j+1;
-                  fin=s.r[fini].open+(achat ? 0 : s.r[fini].spread*point);
-                 }
-              }
-           }
-         double nuits=(double)(s.r[fini].time-s.r[e].time)/86400.0; // le triple swap compte le week-end
-         double swap=nuits*SwapNuit(nom,achat,prix,s.r[s.n-1].close)/risque;
-         double gain=(achat ? fin-prix : prix-fin)/risque+swap;
-         MqlDateTime d;
-         TimeToStruct(s.r[e].time,d);
-         int k=(place*TEND_VARIANTES+v)*2+(d.year>=TEND_CONTROLE ? 1 : 0);
-         tendN[k]++;
-         if(gain>0)
-            tendG[k]++;
-         tendS[k]+=gain;
-         tendC[k]+=gain*gain;
-         tendW[k]+=swap;
-         x=(int)MathMax(fini,x+1);
+         double ecart=achat ? 0 : r[j].spread*point;
+         double ouverture=r[j].open+ecart;
+         g=(datetime)(r[j].time-DecalagePasse(r[j].time));
+         fini=true;
+         if((long)g/86400!=jour || ((long)g%86400)/3600>=NUIT_SORTIE)
+            fin=ouverture;
+         else if(j>e && (achat ? ouverture<=stop : ouverture>=stop))
+            fin=ouverture;
+         // Stop et objectif dans la meme bougie : on retient le stop
+         else if(achat ? r[j].low<=stop : r[j].high+ecart>=stop)
+            fin=stop;
+         else if(achat ? r[j].high>=objectif : r[j].low+ecart<=objectif)
+            fin=objectif;
+         else
+            fini=false;
         }
+      MqlDateTime d;
+      TimeToStruct((datetime)(jour*86400),d);
+      int a=d.year-LABO_DEBUT;
+      if(!fini || a<0 || a>=LABO_CASES/2)
+         continue;
+      double gain=(achat ? fin-prix : prix-fin)/risque;
+      int k=a*2+(achat ? 0 : 1);
+      laboN[k]++;
+      if(gain>0)
+         laboG[k]++;
+      laboS[k]+=gain;
+      laboC[k]+=gain*gain;
      }
-  }
-
-void PreparerPlan(Serie &s,Serie &g)
-  {
-   ArrayResize(laboPlan,s.n);
-   for(int x=0; x<s.n; x++)
-      laboPlan[x]=(x>=BougiesComparees+PeriodeBandes && x<s.n-1) ? CassureLabo(s,g,x) : 0;
   }
 
 void ContinuerLabo()
   {
    if(laboEtape!=1)
       return;
-   string s=noms[laboK];
-   int jours=120*22;
-   int b30=jours*48+BougiesComparees+20;
-   if(laboI==0)
+   string s="";
+   for(int i=0; i<ArraySize(noms) && s==""; i++)
+      if(EstOr(noms[i]))
+         s=noms[i];
+   MqlRates r[];
+   int n=0;
+   if(s!="")
      {
       // Les prix arrivent par morceaux : on attend qu'ils ne bougent plus
       datetime t[];
-      int vu=(int)MathMax(0,CopyTime(s,PERIOD_M30,0,b30,t))+(int)MathMax(0,CopyTime(s,PERIOD_M15,0,jours*96,t))+(int)MathMax(0,CopyTime(s,PERIOD_H1,0,jours*24,t))+(int)MathMax(0,CopyTime(s,PERIOD_H4,0,jours*6+60,t))+(int)MathMax(0,CopyTime(s,PERIOD_D1,0,TEND_JOURS,t));
+      int vu=(int)MathMax(0,CopyTime(s,PERIOD_M15,0,LABO_BOUGIES,t));
       laboStable=(vu==laboVu) ? laboStable+1 : 0;
       laboVu=vu;
-      bool pret=(laboStable>=5 && ChargerSerie(s,PERIOD_M30,1800,b30,lab30) && ChargerSerie(s,PERIOD_M15,900,jours*96,lab15) && ChargerSerie(s,PERIOD_H1,3600,jours*24,lab60) && ChargerSerie(s,PERIOD_H4,14400,jours*6+60,lab240) && ChargerSerie(s,PERIOD_D1,86400,TEND_JOURS,labJour));
-      if(!pret)
-        {
-         if(TimeLocal()-laboDepart<=900)
-            return;
-         laboIgnores+=(laboIgnores!="" ? "," : "")+s;
-         laboI=LABO_IDEES;
-        }
-      else
-        {
-         PreparerPlan(lab30,lab240);
-        }
+      if(laboStable>=5)
+         n=CopyRates(s,PERIOD_M15,0,LABO_BOUGIES,r);
+      if(n<2000 && TimeLocal()-laboDepart<=900)
+         return;
      }
-   if(laboI<LABO_IDEES)
+   if(n<2000)
+      laboIgnores=(s=="" ? "absent" : "illisible");
+   else
      {
-      if(laboI==4)
-         TesterIdee(s,4,lab60,lab240);
-      else if(laboI==5)
-         TesterIdee(s,5,lab240,labJour);
-      else if(laboI==10)
-         TesterTendance(s,laboK,labJour);
-      else if(laboI>=6)
-        {
-         if(laboI==6)
-            PreparerPlan(lab15,lab240);
-         TesterIdee(s,laboI,lab15,lab240);
-        }
-      else
-         TesterIdee(s,laboI,lab30,lab240);
-      laboI++;
+      laboPremiere=(datetime)(r[0].time-DecalagePasse(r[0].time));
+      SpreadManquant(r,n);
+      TesterNuit(s,r,n);
      }
-   if(laboI<LABO_IDEES)
-      return;
-   laboI=0;
-   laboK++;
-   laboVu=0;
-   laboStable=0;
-   laboDepart=TimeLocal();
-   if(laboK>=ArraySize(noms))
-     {
-      laboEtape=3;
-      Print("Journal, laboratoire : fini");
-     }
+   laboEtape=3;
+   Print("Journal, laboratoire : fini");
   }
 
 string EtatLabo()
@@ -1431,11 +1057,7 @@ string EtatLabo()
    if(laboEtape==3)
       for(int k=0; k<LABO_CASES; k++)
          s+=(k>0 ? ",[" : "[")+IntegerToString(laboN[k])+","+IntegerToString(laboG[k])+","+DoubleToString(laboS[k],2)+","+DoubleToString(laboC[k],2)+"]";
-   string v="";
-   if(laboEtape==3)
-      for(int k=0; k<ArraySize(tendN) && k<192; k++)
-         v+=(k>0 ? ",[" : "[")+IntegerToString(tendN[k])+","+IntegerToString(tendG[k])+","+DoubleToString(tendS[k],2)+","+DoubleToString(tendC[k],2)+","+DoubleToString(tendW[k],2)+"]";
-   return(",\"labo\":{\"id\":\""+laboId+"\",\"e\":"+IntegerToString(laboEtape)+",\"k\":"+IntegerToString(laboK)+",\"i\":"+IntegerToString(laboI)+",\"w\":\""+Propre(laboIgnores)+"\",\"r\":["+s+"],\"t\":["+v+"]}");
+   return(",\"labo\":{\"id\":\""+laboId+"\",\"e\":"+IntegerToString(laboEtape)+",\"n\":"+IntegerToString(laboVu)+",\"d\":"+IntegerToString((long)laboPremiere)+",\"w\":\""+laboIgnores+"\",\"r\":["+s+"]}");
   }
 
 void SymboleSuivant()
