@@ -232,9 +232,15 @@ $('bCmp').onclick=async()=>{
   finally{if(ctl===c){ctl=null;$('bStop').hidden=true;const t=$('cmpT').textContent;gate();$('cmpT').textContent=t}}
 };
 const N1=(x,d=1)=>x.toLocaleString('fr-FR',{maximumFractionDigits:d});
+// Trades du Rejeu sans mesures : au-delà de 5 %, le bouton de Réglages les complète. Quelques-uns peuvent sortir de la période relue
+const sansMesures=()=>rejoues.filter(t=>!t.mes).length,aMesurer=()=>sansMesures()>rejoues.length*.05;
+function pourquoiPhotos(){
+  const n=[...closed(),...rejoues].filter(t=>t.mes&&t.ut==='M30').length,r=mt?.rejeu;
+  return` Seules les photos ont compté : ${n>=Criteres.MIN_REF?'les trades trouvés n’ont pas ces mesures.':n?`${n} trade${n>1?'s':''} avec ces mesures pour l’instant, il en faut ${Criteres.MIN_REF}.`:'aucun ancien trade n’a encore ces mesures.'} ${REJ(r)?'Le Rejeu est en cours : elles s’ajouteront toutes seules.':aMesurer()?'Dans Réglages, cliquez sur « Ajouter les mesures des critères ».':n<Criteres.MIN_REF?'Un Rejeu plus long, dans Réglages, en ajoutera.':''}`;
+}
 function direMesures(m,servi){
   if(!m)return'Ressemblance jugée sur les photos seules. Avec MT5 ouvert et un graphique M30, le journal compare aussi cinq mesures exactes.';
-  const[f,t,,s,e]=m;return`MT5, dernière bougie M30 clôturée : pente H4 de ${N1(f)} ATR, bougie de ${N1(t)} ATR, stop à ${N1(s)} ATR, ${e===null?'espace libre inconnu':e>=9?'chemin libre devant le prix':e<1?`un niveau H4 se trouve avant l’objectif (espace ${N1(e)})`:`niveau H4 le plus proche à ${N1(e)} fois l’objectif`}.${servi?' Ces mesures comptent pour 60 points sur 100.':' Vos anciens trades n’ont pas encore ces mesures : seules les photos ont compté. Dans Réglages, ajoutez-les au Rejeu.'}`;
+  const[f,t,,s,e]=m;return`MT5, dernière bougie M30 clôturée : pente H4 de ${N1(f)} ATR, bougie de ${N1(t)} ATR, stop à ${N1(s)} ATR, ${e===null?'espace libre inconnu':e>=9?'chemin libre devant le prix':e<1?`un niveau H4 se trouve avant l’objectif (espace ${N1(e)})`:`niveau H4 le plus proche à ${N1(e)} fois l’objectif`}.${servi?' Ces mesures comptent pour 60 points sur 100.':''+pourquoiPhotos()}`;
 }
 // Vrai taux de réussite possible pour g réussis sur n (intervalle de Wilson, 5 % de risque de chaque côté)
 function fourchette(g,n){const z=1.645,p=g/n,d=1+z*z/n,c=(p+z*z/2/n)/d,h=z*Math.sqrt(p*(1-p)/n+z*z/4/n/n)/d;return[Math.max(0,c-h)*100,Math.min(1,c+h)*100]}
@@ -586,7 +592,7 @@ function voirRejeu(){
   const compter=l=>[l.filter(t=>t.resu==='gagne').length,l.reduce((n,t)=>n+t.rejeu.r,0)],g={};for(const t of rejoues)(g[t.actif]||=[]).push(t);
   const complet=!!r?.devises?.some(d=>d[1]),D=(complet?r.devises.filter(d=>d[1]):Object.entries(g).map(([n,l])=>[n,l.length,...compter(l)])).sort((a,b)=>b[1]-a[1]),T=D.reduce((t,d)=>['Total',t[1]+d[1],t[2]+d[2],t[3]+d[3]],['Total',0,0,0]);
   const R=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toLocaleString('fr-FR',{maximumFractionDigits:1}),rang=([n,k,q,x],b)=>`<tr><td>${b?`<b>${n}</b>`:esc(n)}</td><td>${k.toLocaleString('fr-FR')}</td><td>${Math.round(q/k*100)} %</td><td>${R(x)}</td></tr>`,tete=n=>`<table><thead><tr><th scope="col">${n}</th><th scope="col">Trades</th><th scope="col">Réussis</th><th scope="col">Résultat, en fois le risque</th></tr></thead><tbody>`;
-  const repos=!en||r.attend;$('rj-suite').hidden=en||!r||!rejoues.length||r.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length&&!(!r.mes&&mt.etat?.mes);$('rj-suite').textContent=r?.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length?'Ajouter les mesures des critères':'Envoyer les photos restantes';$('rj-suite').disabled=!ok||!mt.etat?.long||effaceRejeu;
+  const repos=!en||r.attend;$('rj-suite').hidden=en||!r||!rejoues.length||r.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length&&!aMesurer();$('rj-suite').textContent=r?.statut==='fini'&&T[1]-(r.rates||0)<=rejoues.length?'Ajouter les mesures des critères':'Envoyer les photos restantes';$('rj-suite').disabled=!ok||!mt.etat?.long||r?.statut==='fini'&&aMesurer()&&!mt.etat?.mes||effaceRejeu;
   let h='';if(rejoues.length&&T[1]){const[bas,haut]=fourchette(T[2],T[1]),v=seuilRentable(rejoues).v,q=Math.round(v+1e-6);
     h=`${tete('Devise')}${D.map(d=>rang(d)).join('')}${rang(T,true)}</tbody></table><p style="margin-top:10px"><b>${T[1]<20?'Trop peu de trades pour conclure.':bas>v?'Résultat encourageant.':haut<v?'Le plan perd de l’argent sur cette période.':'Pas encore concluant.'}</b> Taux nécessaire : environ ${q} %. Vrai taux probable : entre ${Math.round(bas)} et ${Math.round(haut)} %.</p>`;
     if(fraisR())h+=`<p><b>Après frais : ${R(T[3]-T[1]*fraisR())} fois le risque.</b> Frais estimés à ${(rules.frais??5).toLocaleString('fr-FR')} % du risque par trade, pour le swap et le glissement.</p>`;
