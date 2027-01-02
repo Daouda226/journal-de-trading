@@ -54,6 +54,8 @@ Tout se règle dans l'application, onglet **Réglages** :
 2. Touchez le lien affiché pour créer une clé API, puis collez-la.
 3. Touchez **Tester la clé**, choisissez le modèle, puis **Enregistrer**.
 
+**Doublons** : un trade MT5 et une saisie à la main de même devise, même sens et même jour sont signalés avant l'enregistrement et dans l'Historique (`doublons` dans `public/criteres.js`, `reunir` dans `serveur/index.js`).
+
 **Taille** : calcule la taille d'une position d'après le stop et le risque (2 % au départ), avec la valeur du lot donnée par MT5 (`taille` dans `public/criteres.js`).
 
 **Laboratoire** : MT5 teste la cassure de la nuit asiatique sur l'or en M15, règles fixées d'avance. Examen sur 2016-2022, puis contrôle depuis 2023 (`jugerNuit` dans `public/criteres.js`).

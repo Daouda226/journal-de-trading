@@ -65,7 +65,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;paddi
 .puces>div{display:flex;flex-wrap:wrap;gap:8px}.puces label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;font-weight:400;cursor:pointer;overflow-wrap:anywhere}
 .puces label:has(:checked){border-color:var(--link);background:var(--soft)}.puces input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--link)}
 #conds>div{display:grid}#cloture>label{margin-bottom:14px}#prev2{display:block;width:100%;max-height:260px;object-fit:contain;background:var(--soft);border-radius:6px;margin-top:6px}
-#signal{margin-block:22px;padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--link)}#signal b{display:block;font-size:19px}#signal p+b{margin-top:14px}#signal button{margin-top:10px}#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b,#newsA b{display:block;font-size:19px}
+#dbl,#dbls>div{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--link)}#dbls{display:grid;gap:12px;margin-block:18px}#signal{margin-block:22px;padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--link)}#signal b{display:block;font-size:19px}#signal p+b{margin-top:14px}#signal button{margin-top:10px}#alerte{padding:14px 18px;border-radius:8px;background:var(--soft);border:2px solid var(--line);margin-bottom:22px}#alerte.max{background:#a92716;border-color:#a92716;color:#fff}#alerte b,#newsA b{display:block;font-size:19px}
 #news{margin-bottom:22px}#newsA:not(:empty){padding:14px 18px;border-radius:8px;background:#a92716;color:#fff;margin-bottom:10px}#newsD{padding:4px 18px;border-radius:8px;background:var(--soft)}#newsD[open]{padding-bottom:14px}#newsD summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}#newsD summary::before{content:'▸';margin-right:8px}#newsD[open] summary::before{content:'▾'}#newsD a,#n-aide a{color:var(--link)}#newsD .passe{opacity:.6}
 #mt{border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:22px}#conds{margin-bottom:22px}#conds legend{font-size:17px}#mt h2{font-size:20px}#prepT{padding:12px 14px;border-radius:6px;background:var(--soft)}#vGo{width:100%;min-height:48px}#mtC.reel{background:#a92716;color:#fff}#mtT{width:100%;max-width:560px;border-collapse:collapse;margin-top:12px}#mtT th,#mtT td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center;font-weight:400}#mtT th:first-child,#mtT td:first-child{text-align:start}#mtT thead th{font-size:14px;font-weight:600}#mtT .oui{color:var(--win);font-weight:700}#mtT .non{color:var(--loss)}
 #mtO button{flex:1 1 140px;max-width:280px;min-height:54px;font-size:18px;color:#fff;border-color:transparent}#mtA{background:#08704f}#mtV{background:#a92716}#x-code{overflow-wrap:anywhere;user-select:all;background:var(--bg);padding:10px;border-radius:6px;display:block;margin-top:10px}#x-bloc ol{padding-left:20px;margin:12px 0 0}#x-bloc a{color:var(--link)}
@@ -118,7 +118,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <label style="max-width:260px;margin-top:14px">Prix du stop<input id="mtP" inputmode="decimal" placeholder="Obligatoire" autocomplete="off"></label><button type="button" id="mtPl" style="margin-top:8px" hidden></button><p class="mute" id="mtI" style="margin-top:6px"></p>
 <p id="mtR" class="loss" style="margin-top:10px" hidden></p>
 <div class="row" id="mtO"><button id="mtA" data-sens="achat" disabled>Acheter</button><button id="mtV" data-sens="vente" disabled>Vendre</button></div></div><p id="mtM" role="status" style="margin-top:10px"></p></div>
-<div class="goB"><button type="button" id="vGo" disabled>Enregistrer dans mes trades</button><p class="mute" style="margin-top:6px">Reprend la photo, la devise, l’avis et les conditions cochées.</p></div></div></div></section>
+<div class="goB"><button type="button" id="vGo" disabled>Enregistrer dans mes trades</button><p class="mute" id="vGoT" style="margin-top:6px">Reprend la photo, la devise, l’avis et les conditions cochées.</p></div></div></div></section>
 <section id="p-trade" hidden><div class="pile"><h2 id="fT">Nouveau trade</h2>
 <div class="bloc">
 <div id="drop" class="drop"><div id="dropT"><h3>Photo du graphique</h3><p class="mute">Obligatoire. Photographiez votre point d’entrée, choisissez une capture, ou collez-la ici.<br>JPG, PNG, WebP, GIF, BMP, AVIF ou SVG, réduite à 1 Mo.</p></div><img id="prev" alt="Graphique du trade" hidden></div>
@@ -142,7 +142,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <input id="cam2" type="file" accept="image/*" capture="environment" hidden><input id="pick2" type="file" accept="image/*" hidden></div>
 <label class="full">Commentaires<textarea id="com" placeholder="Raison de l’entrée, émotions, erreurs, leçon…"></textarea></label>
 <div class="full row fin"><button class="main" id="bSave" disabled>Enregistrer le trade</button><button type="button" id="bCancel" hidden>Annuler la modification</button></div>
-<p class="full mute" id="fMsg" role="status"></p>
+<div class="full" id="dbl" role="alert" hidden><b>MT5 a déjà enregistré ce trade</b><p id="dblT"></p><div class="row"><button type="button" id="dblR">Ajouter ma saisie à ce trade</button><button type="button" id="dblN">C’est un autre trade</button></div></div><p class="full mute" id="fMsg" role="status"></p>
 </form></div></section>
 <section id="p-taille" hidden><div class="pile"><h2>Taille de la position</h2>
 <div class="bloc"><p class="mute" id="q-etat" role="status"></p>
@@ -166,7 +166,7 @@ body:has(#p-login:not([hidden])) h1{width:100%;text-align:center}
 <div class="tools"><label>Rechercher<input id="q" type="search" placeholder="Devise, commentaire"></label><label>Résultat<select id="fr"><option value="">Tous</option><option value="gagne">Réussis</option><option value="perdu">Perdants</option><option value="neutre">Neutres</option><option value="ouvert">En cours</option></select></label><label>Unité de temps<select id="fu"><option value="">Toutes</option><option>M1</option><option>M3</option><option>M5</option><option>M15</option><option>M30</option><option>H1</option><option>H2</option><option>H4</option><option>D1</option><option>W1</option></select></label><button id="bCsv">Exporter en CSV</button></div>
 <label class="demo" id="hRejL" hidden><input type="checkbox" id="hRej"><span id="hRejN"></span></label>
 <div class="row" id="cats" role="group" aria-label="Devises"></div>
-<div id="list"></div><button id="more" hidden style="margin-top:16px">Afficher plus</button></section>
+<div id="dbls" hidden></div><div id="list"></div><button id="more" hidden style="margin-top:16px">Afficher plus</button></section>
 
 <style>
 #cap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;align-items:end;background:var(--soft);border-radius:8px;padding:20px;margin-top:18px}
@@ -280,8 +280,8 @@ dialog{border:0;padding:0;background:#000;max-width:96vw;max-height:94vh}dialog 
 <input id="hPick" type="file" accept="image/*" hidden>
 <dialog id="zoom"><button id="zClose">Fermer</button><img id="zImg" alt="Graphique agrandi"></dialog>
 
-<script src="backend.js?v=65"></script>
-<script src="fichiers.js?v=65"></script>
-<script src="criteres.js?v=65"></script>
-<script src="app.js?v=65"></script>
+<script src="backend.js?v=66"></script>
+<script src="fichiers.js?v=66"></script>
+<script src="criteres.js?v=66"></script>
+<script src="app.js?v=66"></script>
 </body></html>

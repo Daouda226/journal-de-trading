@@ -61,6 +61,8 @@ window.Backend = (() => {
     async envoyerPhoto(p, compte) { const f = new FormData(); f.append('grande', p.grande); f.append('petite', p.petite); return (await appel('POST', 'photos', f, { compte })).id },
     async lirePhoto(id) { const r = await fetch(this.grande(id), { credentials: 'same-origin' }).catch(() => { throw { code: 'reseau' } }); if (!r.ok) throw { code: 'photo' }; return r.blob() },
     ajouterMouvement: (m, id = crypto.randomUUID()) => appel('PUT', 'mouvements/' + id, m),
+    reunir: (id, autre, distinct) => appel('POST', `trades/${id}/reunir`, { autre, distinct }),
+    noterAvis: x => appel('POST', 'mt5/avis', x),
     completer: (id, x, compte) => appel('POST', `trades/${id}/completer`, x, { compte }),
     notifications: () => appel('GET', 'notifications'),
     abonner: point => appel('POST', 'notifications', { point }),

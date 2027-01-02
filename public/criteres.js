@@ -74,5 +74,15 @@ window.Criteres = (() => {
     const t = { min: .01, pas: .01, max: 1000 }; if (n === 'XAU/USD') return { v: 100, p: 1, ...t };
     return /^(EUR|GBP|AUD|NZD)\/USD$/.test(n) ? { v: 1e5, p: 1, ...t } : /^USD\/[A-Z]{3}$/.test(n) ? { v: 1e5, p: 1, ...t } : null;
   }
-  return { taille, lotStandard, jugerNuit, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
+  // Doublons possibles : un trade noté par MT5 et un trade saisi à la main, même devise, même sens, même jour ou moins de 2 heures d'écart.
+  // Deux résultats contraires sont deux trades. Chaque trade ne sert qu'une fois, le plus proche dans le temps d'abord
+  function doublons(trades) {
+    const h = t => Date.parse(t.date + 'Z'), signe = t => t.resu === 'gagne' ? 1 : t.resu === 'perdu' ? -1 : 0, M = trades.filter(t => t.mt5 && !t.rejeu), paires = [], pris = new Set();
+    for (const b of trades) if (!b.mt5 && !b.rejeu) for (const a of M) {
+      const e = Math.abs(h(a) - h(b)); if (a.actif !== b.actif || a.sens !== b.sens || !(e <= 72e5 || a.date.slice(0, 10) === b.date.slice(0, 10)) || signe(a) * signe(b) < 0 || a.mt5.distincts?.includes(b.id)) continue;
+      paires.push([e, a, b]);
+    }
+    return paires.sort((x, y) => x[0] - y[0]).filter(([, a, b]) => !pris.has(a.id) && !pris.has(b.id) && pris.add(a.id) && pris.add(b.id)).map(([, a, b]) => [a, b]);
+  }
+  return { doublons, taille, lotStandard, jugerNuit, NOMS, DEPART, PART, MIN_REF, echelle, noter, optimiser, propre, ok };
 })();

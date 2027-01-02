@@ -242,6 +242,26 @@ async function lireAnnonces(env, moi) {
   return annonces.vue(d, '…' + cle.slice(-4));
 }
 // Complète un trade, même clôturé : une photo manquante, ou les erreurs et le commentaire d'un trade clôturé par MT5. Une seule fois.
+// Réunit un trade noté par MT5 et le même trade saisi à la main. Le résultat de MT5 fait foi ; rien n'est perdu de la saisie
+async function reunir(env, moi, id, x) {
+  const B = env.BASE, autre = x?.autre; if (!UUID.test(autre || '') || autre === id) throw new Erreur('requete');
+  const l = (await B.prepare('select id, doc from journal where compte = ? and id in (?, ?)').bind(moi, id, autre).all()).results, A = l.find(y => y.id === id)?.doc, C = l.find(y => y.id === autre)?.doc;
+  if (!A || !C) throw new Erreur('doublon', 409);
+  const a = JSON.parse(A), b = JSON.parse(C);
+  if (!a.mt5 || b.mt5 || a.rejeu || b.rejeu || a.actif !== b.actif || a.sens !== b.sens || Math.abs(Date.parse(a.date + 'Z') - Date.parse(b.date + 'Z')) > 864e5 || (a.resu === 'gagne' && b.resu === 'perdu') || (a.resu === 'perdu' && b.resu === 'gagne')) throw new Erreur('doublon', 409);
+  if (x.distinct === true) {
+    await B.prepare("update journal set doc = json_set(doc, '$.mt5.distincts', json(?)) where compte = ? and id = ?").bind(JSON.stringify([...new Set([...(a.mt5.distincts || []), autre])].slice(-20)), moi, id).run(); return;
+  }
+  const d = { ...a, com: [...new Set([a.com, b.com].filter(Boolean))].join('\n').slice(0, 5000), avis: a.avis || b.avis || null, conditions: a.conditions || b.conditions || null, photo: a.photo || b.photo, sig: a.photo ? a.sig : b.sig || '' }, clos = a.resu !== 'ouvert';
+  if (!a.mes && b.mes) d.mes = b.mes; if (!a.risque && !a.mt5.risque && b.risque) d.risque = b.risque;
+  if (clos) { d.photo2 = a.photo2 || b.photo2 || null; d.erreurs = [...new Set([...(a.erreurs || []), ...(b.erreurs || [])])].slice(0, 15) }
+  const neuf = JSON.stringify(d), [r] = await B.batch([
+    B.prepare('update journal set doc = ?1 where compte = ?2 and id = ?3 and doc = ?4 and exists (select 1 from journal where compte = ?2 and id = ?5 and doc = ?6) returning id').bind(neuf, moi, id, A, autre, C),
+    B.prepare('delete from journal where compte = ?1 and id = ?2 and doc = ?3 and exists (select 1 from journal where compte = ?1 and id = ?4 and doc = ?5)').bind(moi, autre, C, id, neuf),
+  ]);
+  if (!r.results.length) throw new Erreur('doublon', 409); // MT5 vient de modifier ce trade : à refaire
+  for (const p of [b.photo, b.photo2]) if (p && p !== d.photo && p !== d.photo2) { const y = await B.prepare('select id, lieu, ref from photos where compte = ? and id = ?').bind(moi, p).first(); if (y) await effacerPhoto(env, moi, y).catch(e => console.error(e)) }
+}
 async function completer(B, moi, id, x) {
   const l = await B.prepare('select doc from journal where compte = ? and id = ?').bind(moi, id).first(); if (!l) throw new Erreur('requete', 404);
   const d = JSON.parse(l.doc);
@@ -343,6 +363,7 @@ async function api(req, env, url, fond) {
     return json({ trades: t.results.map(x => ({ ...JSON.parse(x.doc), id: x.id })), regles: r.results[0] ? JSON.parse(r.results[0].doc) : null, mouvements: mv.results, ia, moi: { id: moi, identifiant: compte.identifiant, admin: !!compte.admin, provisoire: !!compte.provisoire, octets: oc.o, limite: st.limiteMo * 1e6 } });
   }
   if (quoi === 'trades' && UUID.test(id || '')) {
+    if (m === 'POST' && sous === 'reunir') { await reunir(env, moi, id, await req.json().catch(() => null)); return json({ ok: true }) }
     if (m === 'POST' && sous === 'completer') { await completer(B, moi, id, await req.json().catch(() => ({}))); return json({ ok: true }) }
     if (m === 'PUT') {
       const d = trade(await req.json().catch(() => null));
@@ -408,6 +429,7 @@ async function api(req, env, url, fond) {
     if (m === 'GET' && id === 'photo') return mt5.lirePhoto(B, moi, sous, Erreur);
     if (m === 'POST' && id === 'photo') return json(await mt5.demanderPhoto(B, moi, await req.json().catch(() => null) || {}, Erreur));
     if (m === 'GET') return json(await mt5.vue(B, moi, url.searchParams.has('tz') ? Number(url.searchParams.get('tz')) : undefined));
+    if (m === 'POST' && id === 'avis') { const a = await req.json().catch(() => null) || {}; await mt5.noterAvis(B, moi, trade({ actif: a.actif, sens: a.sens, date: '2000-01-01T00:00', resu: 'ouvert', avis: a.avis, conditions: a.conditions }), a.age); return json({ ok: true }) }
     if (m === 'POST' && id === 'lien') return json({ code: await mt5.lier(B, moi) });
     if (m === 'POST' && id === 'ordre') { 
       const x = await req.json().catch(() => ({})), j = x.journal && typeof x.journal === 'object' ? x.journal : {};

@@ -121,6 +121,15 @@ function criteres(l, achat, t) {
 }
 const SUIVRE = (B, v) => B.prepare('insert into positions (compte, courtier, ticket, trade, symbole, ut, heure, vue) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing returning ticket').bind(...v);
 // Trades ouverts à la main dans MT5 : inscrits une seule fois, puis clôturés comme les autres. Rend les positions connues
+// Dernière comparaison faite dans Trader : rejoint le trade ouvert ensuite à la main dans MT5, une seule fois
+export async function noterAvis(B, compte, d, age) {
+  await B.prepare("insert into preferences (compte, cle, doc) values (?1, 'comparaison', ?2) on conflict (compte, cle) do update set doc = ?2").bind(compte, JSON.stringify({ actif: d.actif, sens: d.sens, avis: d.avis, conditions: d.conditions, le: Date.now() - Math.max(0, Math.min(36e5, Number(age) || 0)) })).run();
+}
+async function prendreAvis(B, compte, doc, heure) {
+  const r = await B.prepare("select doc from preferences where compte = ? and cle = 'comparaison'").bind(compte).first(), c = r && JSON.parse(r.doc);
+  if (!c || c.actif !== doc.actif || c.sens !== doc.sens || heure < c.le - 6e4 || heure > c.le + 18e5) return;
+  if (await B.prepare("delete from preferences where compte = ? and cle = 'comparaison' and doc = ? returning cle").bind(compte, r.doc).first()) { doc.avis = c.avis; doc.conditions = c.conditions }
+}
 async function inscrireManuels(B, compte, courtier, l, etat, fond, t) {
   const vus = [];
   for (const p of (Array.isArray(l) ? l : []).slice(0, 20)) {
@@ -130,6 +139,7 @@ async function inscrireManuels(B, compte, courtier, l, etat, fond, t) {
     if (p.f === true && p.h * 1000 < etat.depuis) continue; // fermé avant l'installation : ancien trade, peut-être déjà saisi
     const date = new Date(p.h * 1000 + etat.tz * 6e4).toISOString().slice(0, 16), mes = criteres(String(p.c ?? '').split('|'), p.a === true, p.h);
     const doc = { actif: devise(sym), sens, ut, strat: '', entree: null, sl: null, tp: null, date, resu: 'ouvert', pnl: null, com: '', photo: null, sig: '', avis: null, fin: null, photo2: null, erreurs: [], conditions: null, ...(mes ? { mes } : {}), mt5: { demo: !etat.reel, manuel: true, ticket, tz: etat.tz, monnaie: etat.monnaie, lots: nombre(p.v), prix: nombre(p.p), stop: nombre(p.sl), objectif: nombre(p.tp), risque } };
+    await prendreAvis(B, compte, doc, p.h * 1000);
     await B.batch([B.prepare('insert into journal (compte, id, date, doc) values (?, ?, ?, ?) on conflict (compte, id) do nothing').bind(compte, id, date, JSON.stringify(doc)), B.prepare('insert into suivis (compte, courtier, ticket, trade) values (?, ?, ?, ?) on conflict do nothing').bind(compte, courtier, ticket, id)]);
     fond(notifier(B, compte, 'debut:' + id, `Trade enregistré : ${doc.actif}, ${sens}`, 'MT5 ajoute la photo, puis le résultat à la fermeture.'));
   }

@@ -40,16 +40,18 @@ with sync_playwright() as p:
             g.route(vers, plus_tard(valable=0, reste=0)); attendre(g, "document.querySelector('#signal').hidden"); g.unroute(vers)
             assert g.inner_text('#mtC') == 'Compte démo' and g.locator('#mtT .oui').count() > 9 and g.is_disabled('#mtA') and '▲' in g.inner_text('#mtS')
             attendre(g, "!document.getElementById('news').hidden"); g.select_option('#vActif', 'EUR/USD'); assert "Emploi 'US'" in g.inner_text('#newsA') and 'USD à' in g.inner_text('#newsA'), g.inner_text('#news'); g.click('#newsD summary'); assert 'calendrier de MetaTrader 5' in g.inner_text('#newsD'); g.click('#newsD summary')
-            g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth>0'); b = {k: g.locator(k).bounding_box() for k in ('.cmpB', '#conds', '#mt', '#vGo')}
-            if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['width'] > 340 and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGo']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and abs(b['#vGo']['x'] + b['#vGo']['width']/2 - b['#conds']['x'] - b['#conds']['width']/2) < 2, b
-            else: assert b['.cmpB']['y'] < b['#conds']['y'] < b['#mt']['y'] < b['#vGo']['y'], b
+            g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth>0'); b = {k: g.locator(k).bounding_box() for k in ('.cmpB', '#conds', '#mt', '#vGoT')}; assert g.is_hidden('#vGo')
+            if nom == 'ordi': assert b['.cmpB']['y'] == b['#conds']['y'] == b['#mt']['y'] and b['.cmpB']['width'] > 340 and b['.cmpB']['x'] < b['#conds']['x'] < b['#mt']['x'] and b['#vGoT']['y'] >= max(b[k]['y'] + b[k]['height'] for k in ('#conds', '#mt')) and abs(b['#vGoT']['x'] + b['#vGoT']['width']/2 - b['#conds']['x'] - b['#conds']['width']/2) < 2, b
+            else: assert b['.cmpB']['y'] < b['#conds']['y'] < b['#mt']['y'] < b['#vGoT']['y'], b
             if nom == 'ordi':
                 assert g.inner_text('#vCamB') == 'Capturer MT5'; g.click('#vClr')
                 for ut in ('M30', 'H1'): g.select_option('#vUt', ut); g.click('#vCamB'); assert g.is_disabled('#vCamB') and 'en cours' in g.inner_text('#vCamB'); attendre(g, 'vPrev.naturalWidth===1280&&!vCamB.disabled'); assert g.inner_text('#cmpT') != '' and g.inner_text('#vCamB') == 'Capturer MT5'; g.click('#vClr')
                 g.locator('#p-trader').screenshot(path=str(SORTIE / 'm-capture.png')); g.select_option('#vUt', 'M30'); g.click('#t-trade'); g.select_option('#actif', 'GBP/USD'); g.click('#bCam'); attendre(g, "fMsg.textContent.includes('Symboles')"); g.select_option('#actif', 'EUR/USD'); g.click('#bCam'); attendre(g, 'prev.naturalWidth===1280'); g.click('#bClr'); g.select_option('#actif', ''); g.click('#t-trader'); g.set_input_files('#vPick', str(SORTIE / 'c.jpg')); attendre(g, 'vPrev.naturalWidth===90')
             assert g.inner_text('#mtPl') == 'Mettre le stop du plan : 1,09959'; g.click('#mtPl'); assert g.input_value('#mtP') == '1,09959' and g.is_hidden('#mtPl') and 'Objectif' in g.inner_text('#mtI')
             g.fill('#mtP', '1,2'); assert 'une vente' in g.inner_text('#mtI') and g.is_disabled('#mtA') and g.is_disabled('#mtV'); g.fill('#mtP', '1,0952'); assert g.is_disabled('#mtA') and 'reste 10' in g.inner_text('#mtR')
-            for k in range(10): assert g.is_disabled('#mtA'); g.check(f'#conds input >> nth={k}')
+            with g.expect_request('**/api/mt5/avis') as q:
+                for k in range(10): assert g.is_disabled('#mtA'); g.check(f'#conds input >> nth={k}')
+            q = q.value.post_data_json; assert q['actif'] == 'EUR/USD' and q['sens'] == 'achat' and q['conditions']['n'] == 10, q
             assert g.is_hidden('#mtR'); g.select_option('#vSens', 'vente'); assert g.is_disabled('#mtA') and 'reste 10' in g.inner_text('#mtR'); g.select_option('#vSens', 'achat')
             for k in range(10): g.check(f'#conds input >> nth={k}')
             assert g.is_enabled('#mtA') and g.is_disabled('#mtV') and '1,11020' in g.inner_text('#mtI'); assert g.evaluate('document.documentElement.scrollWidth<=innerWidth')
