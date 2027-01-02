@@ -87,7 +87,7 @@ export async function effacerRejeu(B, compte, effacerPhoto) {
   if (l.length === 12) return true;
   await B.prepare(`delete from preferences where ${REJEU}`).bind(compte).run(); return false;
 }
-// ---------- Laboratoire : d'autres signaux testés par MT5 sur dix ans. Clé « labo », 36 cases : idée x objectif x période
+// ---------- Laboratoire : d'autres signaux testés par MT5 sur dix ans. Clé « labo », 6 cases par idée : objectif x période
 const lireLabo = async (B, compte) => { const r = await B.prepare("select doc from preferences where compte = ? and cle = 'labo'").bind(compte).first(); return r && JSON.parse(r.doc) };
 const ecrireLabo = (B, compte, d) => B.prepare("insert into preferences (compte, cle, doc) values (?1, 'labo', ?2) on conflict (compte, cle) do update set doc = ?2").bind(compte, JSON.stringify(d)).run();
 export async function lancerLabo(B, compte, Erreur) {
@@ -101,7 +101,7 @@ async function suivreLabo(B, compte, x) {
   const d = await lireLabo(B, compte), en = d && ['attente', 'cours'].includes(d.statut), r = x.labo && typeof x.labo === 'object' ? x.labo : null, id = texte(r?.id, 40), ent = v => Number.isInteger(v) && v >= 0 ? Math.min(v, 1e6) : 0;
   if (r && (!en || id !== d.id)) return /^[0-9a-f]{24}$/.test(id) ? 'LABOFIN|' + id : null;
   if (!en) return null; if (!r) return 'LABO|' + d.id;
-  const fini = r.e === 3 && Array.isArray(r.r) && r.r.length === 36, n = { ...d, statut: fini ? 'fini' : 'cours', k: ent(r.k), i: ent(r.i), ignores: texte(r.w, 200).split(',').filter(Boolean).slice(0, 20).map(devise), resultats: fini ? r.r.map(c => [ent(c?.[0]), ent(c?.[1]), nombre(c?.[2]), nombre(c?.[3])]) : [] };
+  const fini = r.e === 3 && Array.isArray(r.r) && [36, 60].includes(r.r.length), n = { ...d, statut: fini ? 'fini' : 'cours', k: ent(r.k), i: ent(r.i), ignores: texte(r.w, 200).split(',').filter(Boolean).slice(0, 20).map(devise), resultats: fini ? r.r.map(c => [ent(c?.[0]), ent(c?.[1]), nombre(c?.[2]), nombre(c?.[3])]) : [] };
   if (JSON.stringify(n) !== JSON.stringify(d)) await B.prepare("update preferences set doc = ?3 where compte = ?1 and cle = 'labo' and json_extract(doc, '$.id') = ?2").bind(compte, d.id, JSON.stringify(n)).run();
   return null;
 }
@@ -198,7 +198,7 @@ export async function echanger(req, B, fond) {
   if (!x || !Array.isArray(x.symboles)) return reponse('ERREUR', 400);
   const suite = v => /^[01]+$/.test(v || '') && v.length === REGLES ? v : '0'.repeat(REGLES);
   const ancien = l.etat ? JSON.parse(l.etat) : {};
-  const etat = { tz: ancien.tz || 0, auto: x.v >= 12, depuis: x.v >= 12 ? ancien.depuis || t : 0, photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, mes: x.v >= 11, labo: x.v >= 14, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
+  const etat = { tz: ancien.tz || 0, auto: x.v >= 12, depuis: x.v >= 12 ? ancien.depuis || t : 0, photo: x.v >= 3, rejeu: x.v >= 8, long: x.v >= 10, mes: x.v >= 11, labo: x.v >= 15 ? 10 : x.v >= 14 ? 6 : 0, plan: x.v >= 4, pause: texte(x.pause, 120), reel: x.reel !== false, blocage: texte(x.blocage, 120), monnaie: texte(x.monnaie, 8), solde: nombre(x.solde), risque: nombre(x.risque), gain: nombre(x.gain), pas: x.pas === 3 ? 3 : 20,
     annonces: Array.isArray(x.annonces) ? x.annonces.slice(0, 60).filter(a => a && /^(USD|EUR|GBP|CHF)$/.test(a.m) && Number.isInteger(a.t) && a.t > 1e9 && a.t < 1e10).map(a => { const i = new Date(a.t * 1000).toISOString(); return { nom: texte(a.n, 120), devise: a.m, date: i.slice(0, 10), heure: a.h === true ? i : null } }) : null,
     symboles: x.symboles.slice(0, 20).map(s => ({ s: texte(s.s, 30), n: devise(texte(s.s, 30)), d: Math.max(0, Math.min(8, Math.round(nombre(s.d)))), bid: nombre(s.bid), ask: nombre(s.ask), a: suite(s.a), v: suite(s.v), sa: nombre(s.sa), sv: nombre(s.sv), ca: criteres(String(s.ca ?? '').split('|'), true, t / 1000), cv: criteres(String(s.cv ?? '').split('|'), false, t / 1000) })) };
   await B.prepare('update mt5 set etat = ?, vu = ? where compte = ?').bind(JSON.stringify(etat), t, l.compte).run();

@@ -4,7 +4,7 @@
 //| Il ne choisit jamais un trade tout seul.                         |
 //+------------------------------------------------------------------+
 #property copyright "Journal de trading"
-#property version   "2.40"
+#property version   "2.41"
 #include <Trade\Trade.mqh>
 
 input string AdresseSite="https://journal-de-trading.bilyboyouedraogo1.workers.dev"; // Adresse du site
@@ -72,8 +72,8 @@ int photoRsi=INVALID_HANDLE;
 int photoAttente=0;
 
 // Laboratoire : d'autres signaux d'entree, testes sur dix ans, sans photo
-#define LABO_IDEES 6
-#define LABO_CASES 36       // idees x 3 objectifs x 2 periodes
+#define LABO_IDEES 10
+#define LABO_CASES 60       // idees x 3 objectifs x 2 periodes
 #define LABO_CONTROLE 2023  // annees de controle : a partir de celle-ci
 struct Serie
   {
@@ -86,6 +86,7 @@ struct Serie
    int               n;
    int               duree;    // secondes par bougie
   };
+Serie lab15;
 Serie lab30;
 Serie lab60;
 Serie lab240;
@@ -98,7 +99,7 @@ int laboVu=0;
 int laboStable=0;
 datetime laboDepart=0;
 string laboIgnores="";
-int laboPlan[];             // cassures du plan en M30 : 1 achat, -1 vente
+int laboPlan[];             // cassures du plan en M30, puis en M15 : 1 achat, -1 vente
 int laboN[LABO_CASES];
 int laboG[LABO_CASES];
 double laboS[LABO_CASES];
@@ -714,7 +715,7 @@ string Etat()
          s+=",";
       s+="{\"s\":\""+Propre(noms[i])+"\",\"d\":"+IntegerToString(d)+",\"bid\":"+DoubleToString(k.bid,d)+",\"ask\":"+DoubleToString(k.ask,d)+",\"a\":\""+Verifier(i,true)+"\",\"v\":\""+Verifier(i,false)+"\",\"sa\":"+DoubleToString(StopPlan(i,true),d)+",\"sv\":"+DoubleToString(StopPlan(i,false),d)+",\"ca\":\""+CriteresDuMoment(i,true,k.ask)+"\",\"cv\":\""+CriteresDuMoment(i,false,k.bid)+"\"}";
      }
-   string debut="{\"v\":14,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
+   string debut="{\"v\":15,\"c\":\""+Courtier()+"\",\"fermetures\":["+Fermetures()+"],\"reel\":";
    return(debut+(CompteReel() ? "true" : "false")+",\"blocage\":\""+Propre(Blocage())+"\",\"monnaie\":\""+Propre(AccountInfoString(ACCOUNT_CURRENCY))+"\",\"solde\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"risque\":"+DoubleToString(RisquePourcent,2)+",\"gain\":"+DoubleToString(GainMinimum,2)+",\"pause\":\""+Propre(Pause())+"\",\"pas\":"+(DansHoraires() ? "3" : "20")+",\"symboles\":["+s+"],\"annonces\":"+Annonces()+",\"positions\":["+Positions()+"]"+EtatRejeu()+EtatLabo()+",\"resultats\":["+resultats+"]}");
   }
 
@@ -1077,6 +1078,9 @@ double StopLabo(Serie &s,int de,int x,bool achat,double spread)
 // Signal d'une idee a la bougie x cloturee. Rend 1, -1 ou 0, et la premiere bougie a prendre pour le stop
 int SignalLabo(int idee,Serie &s,Serie &g,int x,int &de)
   {
+   // 6 a 9 : plan actuel et idees 1 a 3, en M15
+   if(idee>=6)
+      idee-=6;
    de=x-BougiesResserrees;
    double c=s.r[x].close;
    // 0 : plan actuel. 4 et 5 : le meme plan, en H1 et en H4
@@ -1213,6 +1217,13 @@ void TesterIdee(string nom,int idee,Serie &s,Serie &g)
      }
   }
 
+void PreparerPlan(Serie &s,Serie &g)
+  {
+   ArrayResize(laboPlan,s.n);
+   for(int x=0; x<s.n; x++)
+      laboPlan[x]=(x>=BougiesComparees+PeriodeBandes && x<s.n-1) ? CassureLabo(s,g,x) : 0;
+  }
+
 void ContinuerLabo()
   {
    if(laboEtape!=1)
@@ -1224,10 +1235,10 @@ void ContinuerLabo()
      {
       // Les prix arrivent par morceaux : on attend qu'ils ne bougent plus
       datetime t[];
-      int vu=(int)MathMax(0,CopyTime(s,PERIOD_M30,0,b30,t))+(int)MathMax(0,CopyTime(s,PERIOD_H1,0,jours*24,t))+(int)MathMax(0,CopyTime(s,PERIOD_H4,0,jours*6+60,t))+(int)MathMax(0,CopyTime(s,PERIOD_D1,0,jours,t));
+      int vu=(int)MathMax(0,CopyTime(s,PERIOD_M30,0,b30,t))+(int)MathMax(0,CopyTime(s,PERIOD_M15,0,jours*96,t))+(int)MathMax(0,CopyTime(s,PERIOD_H1,0,jours*24,t))+(int)MathMax(0,CopyTime(s,PERIOD_H4,0,jours*6+60,t))+(int)MathMax(0,CopyTime(s,PERIOD_D1,0,jours,t));
       laboStable=(vu==laboVu) ? laboStable+1 : 0;
       laboVu=vu;
-      bool pret=(laboStable>=5 && ChargerSerie(s,PERIOD_M30,1800,b30,lab30) && ChargerSerie(s,PERIOD_H1,3600,jours*24,lab60) && ChargerSerie(s,PERIOD_H4,14400,jours*6+60,lab240) && ChargerSerie(s,PERIOD_D1,86400,jours,labJour));
+      bool pret=(laboStable>=5 && ChargerSerie(s,PERIOD_M30,1800,b30,lab30) && ChargerSerie(s,PERIOD_M15,900,jours*96,lab15) && ChargerSerie(s,PERIOD_H1,3600,jours*24,lab60) && ChargerSerie(s,PERIOD_H4,14400,jours*6+60,lab240) && ChargerSerie(s,PERIOD_D1,86400,jours,labJour));
       if(!pret)
         {
          if(TimeLocal()-laboDepart<=900)
@@ -1237,9 +1248,7 @@ void ContinuerLabo()
         }
       else
         {
-         ArrayResize(laboPlan,lab30.n);
-         for(int x=0; x<lab30.n; x++)
-            laboPlan[x]=(x>=BougiesComparees+PeriodeBandes && x<lab30.n-1) ? CassureLabo(lab30,lab240,x) : 0;
+         PreparerPlan(lab30,lab240);
         }
      }
    if(laboI<LABO_IDEES)
@@ -1248,6 +1257,12 @@ void ContinuerLabo()
          TesterIdee(s,4,lab60,lab240);
       else if(laboI==5)
          TesterIdee(s,5,lab240,labJour);
+      else if(laboI>=6)
+        {
+         if(laboI==6)
+            PreparerPlan(lab15,lab240);
+         TesterIdee(s,laboI,lab15,lab240);
+        }
       else
          TesterIdee(s,laboI,lab30,lab240);
       laboI++;

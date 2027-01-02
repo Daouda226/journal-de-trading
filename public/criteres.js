@@ -57,7 +57,7 @@ window.Criteres = (() => {
   }
   // Laboratoire : pour chaque idée, l'objectif est choisi sur 2016-2022, puis jugé sur les années suivantes. Cases [trades, réussis, somme, somme des carrés]
   function jugerLabo(l, frais) {
-    return [0, 1, 2, 3, 4, 5].map(i => {
+    return Array.from({ length: l.length / 6 }, (_, i) => {
       const c = [0, 1, 2].map(o => [0, 1].map(p => { const [n, g, s, q] = l[i * 6 + o * 2 + p], m = n ? s / n - frais : 0, v = n > 1 ? Math.max(0, (q - s * s / n) / (n - 1)) : 0; return { n, g, net: s - n * frais, m, z: v > 0 ? m / Math.sqrt(v / n) : 0 } }));
       const o = [0, 1, 2].sort((a, b) => c[b][0].m - c[a][0].m)[0], [a, b] = c[o];
       return { idee: i, objectif: 1 + o / 2, choix: a, controle: b, verdict: a.n < 50 || b.n < 30 ? 'peu' : a.z > 1.645 && b.z > 1.645 ? 'passe' : a.m > 0 && b.m > 0 ? 'suivre' : 'perd' };
